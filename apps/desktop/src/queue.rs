@@ -138,13 +138,14 @@ pub async fn upload_loop(api: Api, token: String, queue: Queue, wake: Arc<Notify
                     continue;
                 }
             };
+            let summary = serde_json::from_str(&body).ok().map(Box::new);
             match api.upload(&token, body).await {
                 Ok(status) => {
                     info!("uploaded match ({status})");
                     if let Err(e) = fs::remove_file(&path) {
                         warn!("couldn't remove {}: {e}", path.display());
                     }
-                    listener(Event::Uploaded { status, queued: queue.pending().len() });
+                    listener(Event::Uploaded { status, queued: queue.pending().len(), summary });
                     backoff = MIN_BACKOFF;
                 }
                 Err(UploadError::Rejected(why)) => {

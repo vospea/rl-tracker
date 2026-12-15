@@ -7,6 +7,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod overlay;
 mod platform;
 mod update;
 mod window;

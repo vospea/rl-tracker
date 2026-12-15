@@ -16,6 +16,7 @@ use rl_tracker::engine::{self, Event, Listener, Output, Uploader};
 use rl_tracker::queue::Queue;
 use rl_tracker::tracker::Identity;
 
+use crate::overlay::{self, Tone};
 use crate::update::{self, Release};
 
 /// Also the check-in that shows "Client online" on the website (which counts a
@@ -136,10 +137,24 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                     s.held_stem = None;
                 }
             }),
-            Event::Uploaded { queued, .. } => update(&|s| {
-                s.queued = queued;
-                s.problem = None;
-            }),
+            Event::Uploaded { queued, status, summary } => {
+                if let Some(m) = summary.filter(|_| status != "duplicate") {
+                    // Not for a backlog of old matches (e.g. after being offline).
+                    let recent = chrono::Utc::now() - m.ended_at < chrono::Duration::minutes(15);
+                    if recent {
+                        let (tone, text) = if status == "paused" {
+                            (Tone::Warn, "Not recorded: tracking is paused on the website".to_string())
+                        } else {
+                            upload_notice(&m)
+                        };
+                        overlay::show("RL Tracker · Match uploaded", &text, tone);
+                    }
+                }
+                update(&|s| {
+                    s.queued = queued;
+                    s.problem = None;
+                });
+            }
             Event::UploadRetrying { why, queued } => {
                 warn!("upload problem: {why}");
                 update(&|s| {
@@ -240,6 +255,8 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                             }
                             Err(e) => (false, format!("Screenshot failed: {e}")),
                         };
+                        let tone = if ok && msg.starts_with("MMR ") { Tone::Good } else { Tone::Warn };
+                        overlay::show("RL Tracker · Screenshot", &msg, tone);
                         let attached = held_now(&ok, &msg);
                         update(&|s| {
                             if attached { s.held_shots += 1; }
@@ -378,6 +395,30 @@ async fn refresh_me(cfg: &mut Config, identity: &watch::Sender<Identity>, update
         Ok(None) => update(&|s| s.unauthorized = true),
         Err(e) => warn!("can't reach {} ({e})", cfg.server()),
     }
+}
+
+/// "Win · 4–3 · MMR 933 (+10)", coloured by the result.
+fn upload_notice(m: &rl_tracker::summary::MatchSummary) -> (Tone, String) {
+    let (tone, result) = match (m.won, m.abandoned) {
+        (_, true) => (Tone::Warn, "Left"),
+        (Some(true), _) => (Tone::Good, "Win"),
+        (Some(false), _) => (Tone::Bad, "Loss"),
+        (None, _) => (Tone::Warn, "Match"),
+    };
+    let (mine, theirs) = match m.my_team {
+        Some(1) => (m.orange_score, m.blue_score),
+        _ => (m.blue_score, m.orange_score),
+    };
+    let mut text = format!("{result} · {mine}–{theirs}{}", if m.overtime { " OT" } else { "" });
+    if let Some(mmr) = m.me().and_then(|p| p.mmr) {
+        text.push_str(&format!(" · MMR {mmr}"));
+        if let Some(change) = m.me().and_then(|p| p.mmr_change) {
+            text.push_str(&format!(" ({}{})", if change >= 0 { "+" } else { "−" }, change.abs()));
+        }
+    } else {
+        text.push_str(&format!(" · {}", m.playlist.label()));
+    }
+    (tone, text)
 }
 
 fn save(cfg: &Config, dir: &Path) {

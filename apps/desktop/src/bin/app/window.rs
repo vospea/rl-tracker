@@ -75,6 +75,8 @@ struct App {
     hotkey_id: Arc<AtomicU32>,
     hotkey_error: Option<String>,
     show_settings: bool,
+    /// Started by an update: say so until dismissed.
+    just_updated: bool,
 }
 
 impl App {
@@ -163,6 +165,7 @@ impl App {
             hotkey_id,
             hotkey_error: None,
             show_settings: false,
+            just_updated: std::env::args().any(|a| a == update::UPDATED_FLAG),
         };
         app.register_hotkey(&screenshot_key);
         // The error is shown in the settings.
@@ -325,7 +328,24 @@ impl App {
     }
 
     /// Shown while there is something to do or see about an update.
-    fn update_banner(&self, ui: &mut egui::Ui, s: &State) {
+    fn update_banner(&mut self, ui: &mut egui::Ui, s: &State) {
+        if self.just_updated && !matches!(s.update, UpdateStatus::Available(_) | UpdateStatus::Installing(_)) {
+            egui::Frame::group(ui.style())
+                .inner_margin(Margin::same(12))
+                .corner_radius(CornerRadius::same(8))
+                .stroke(egui::Stroke::new(1.0, GREEN))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Updated to version {}", update::VERSION)).color(GREEN).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("OK").clicked() {
+                                self.just_updated = false;
+                            }
+                        });
+                    });
+                });
+        }
         let (text, color, button) = match &s.update {
             UpdateStatus::Available(v) => (format!("Version {v} is available"), BLUE, Some("Update and restart")),
             UpdateStatus::Installing(v) => (format!("Updating to {v}…"), BLUE, None),

@@ -38,7 +38,8 @@ pub enum Event {
     Held { stem: String, secs: u64 },
     /// Held matches became uploadable.
     Released { held_left: usize, queued: usize },
-    Uploaded { status: String, queued: usize },
+    /// `summary`: the match that was uploaded (if its file could be read back).
+    Uploaded { status: String, queued: usize, summary: Option<Box<crate::summary::MatchSummary>> },
     UploadRetrying { why: String, queued: usize },
     /// The server refuses this client's token.
     Unauthorized,
