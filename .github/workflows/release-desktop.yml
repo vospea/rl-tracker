@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         working-directory: apps/desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check the tag matches Cargo.toml
         if: startsWith(github.ref, 'refs/tags/')
@@ -57,10 +57,10 @@ jobs:
           workspaces: apps/desktop
 
       - name: Test
-        run: cargo test --release --locked
+        run: cargo test --release
 
       - name: Build
-        run: cargo build --release --locked --bins
+        run: cargo build --release --bins
 
       - name: Collect files
         run: |
@@ -71,7 +71,7 @@ jobs:
           } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
           Get-Content dist/SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: rl-tracker-windows
           path: apps/desktop/dist/*

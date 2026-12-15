@@ -1,5 +1,6 @@
 //! The window (egui) and the tray icon. Left-click the tray icon to show the
-//! window; closing it only hides it. The tray menu has Open and Quit.
+//! window; closing it only hides it. The tray menu has Open and Quit; the
+//! window's menu (top right) has the dashboard, settings and updates.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -19,7 +20,8 @@ use rl_tracker::config::{self, Config};
 use rl_tracker::icon::{self, Badge};
 
 use crate::platform::{self, WINDOW_TITLE};
-use crate::worker::{self, Cmd, Poke, Shared, State};
+use crate::update;
+use crate::worker::{self, Cmd, Poke, Shared, State, UpdateStatus};
 
 const BLUE: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
 const GREEN: Color32 = Color32::from_rgb(0x0a, 0xac, 0x23);
@@ -72,6 +74,7 @@ struct App {
     /// Id of the registered screenshot key, read by the hotkey handler (0 = none).
     hotkey_id: Arc<AtomicU32>,
     hotkey_error: Option<String>,
+    show_settings: bool,
 }
 
 impl App {
@@ -159,8 +162,11 @@ impl App {
             hotkey: None,
             hotkey_id,
             hotkey_error: None,
+            show_settings: false,
         };
         app.register_hotkey(&screenshot_key);
+        // The error is shown in the settings.
+        app.show_settings = app.hotkey_error.is_some();
         Ok(app)
     }
 
@@ -213,6 +219,9 @@ impl App {
 impl eframe::App for App {
     /// Runs even while the window is hidden (when something calls request_repaint).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.state.lock().unwrap().restart {
+            self.signals.quit.store(true, Ordering::SeqCst);
+        }
         let quitting = self.signals.quit.load(Ordering::SeqCst);
         if quitting {
             info!("quitting");
@@ -241,11 +250,14 @@ impl eframe::App for App {
         ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
         let content = egui::Frame::central_panel(ui.style()).inner_margin(Margin::same(14)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            self.status(ui, &s);
+            self.top_bar(ui, &s);
+            self.update_banner(ui, &s);
             self.account_card(ui, &s);
             self.server_card(ui, &s);
             self.game_card(ui, &s);
-            self.settings_card(ui, &s);
+            if self.show_settings {
+                self.settings_card(ui, &s);
+            }
         });
 
         // Fit the window to its content (it changes, e.g. while a link code shows).
@@ -260,7 +272,8 @@ impl eframe::App for App {
 // ---------------------------------------------------------------- sections
 
 impl App {
-    fn status(&self, ui: &mut egui::Ui, s: &State) {
+    /// Status on the left, the menu on the right.
+    fn top_bar(&mut self, ui: &mut egui::Ui, s: &State) {
         ui.horizontal(|ui| {
             let (color, text) = match badge(s) {
                 Badge::Good => (GREEN, "Tracking"),
@@ -269,7 +282,72 @@ impl App {
             };
             dot(ui, color);
             ui.label(RichText::new(text).color(color).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let button = menu_icon(ui);
+                egui::Popup::menu(&button).align(egui::RectAlign::BOTTOM_END).show(|ui| {
+                    ui.set_min_width(180.0);
+                    self.menu(ui, s);
+                });
+            });
         });
+    }
+
+    fn menu(&mut self, ui: &mut egui::Ui, s: &State) {
+        if ui.button("Open dashboard").clicked() {
+            let _ = open::that_detached(&s.server);
+        }
+        if ui.button("Open data folder").clicked() {
+            let _ = open::that_detached(config::data_dir());
+        }
+        let label = if self.show_settings { "Hide settings" } else { "Settings" };
+        if ui.button(label).clicked() {
+            self.show_settings = !self.show_settings;
+        }
+        ui.separator();
+        let busy = matches!(s.update, UpdateStatus::Checking | UpdateStatus::Installing(_));
+        if s.update != UpdateStatus::Off
+            && ui.add_enabled(!busy, egui::Button::new("Check for updates")).clicked()
+        {
+            self.send(Cmd::CheckForUpdates);
+        }
+        let note = match &s.update {
+            UpdateStatus::Off => format!("Version {} · development build", update::VERSION),
+            UpdateStatus::Checking => "Checking…".into(),
+            UpdateStatus::UpToDate => format!("Version {} · up to date", update::VERSION),
+            _ => format!("Version {}", update::VERSION),
+        };
+        ui.label(RichText::new(note).weak().small());
+        ui.separator();
+        if ui.button("Quit RL Tracker").on_hover_text("Stop tracking and remove the tray icon").clicked() {
+            self.signals.quit.store(true, Ordering::SeqCst);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Shown while there is something to do or see about an update.
+    fn update_banner(&self, ui: &mut egui::Ui, s: &State) {
+        let (text, color, button) = match &s.update {
+            UpdateStatus::Available(v) => (format!("Version {v} is available"), BLUE, Some("Update and restart")),
+            UpdateStatus::Installing(v) => (format!("Updating to {v}…"), BLUE, None),
+            UpdateStatus::Failed(msg) => (msg.clone(), AMBER, None),
+            _ => return,
+        };
+        egui::Frame::group(ui.style())
+            .inner_margin(Margin::same(12))
+            .corner_radius(CornerRadius::same(8))
+            .stroke(egui::Stroke::new(1.0, color))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(text).color(color).strong());
+                let Some(button) = button else { return };
+                let in_match = s.held_until.is_some();
+                if in_match {
+                    ui.label(RichText::new("After this match has uploaded.").weak().small());
+                }
+                if ui.add_enabled(!in_match, egui::Button::new(button)).clicked() {
+                    self.send(Cmd::InstallUpdate);
+                }
+            });
     }
 
     fn account_card(&mut self, ui: &mut egui::Ui, s: &State) {
@@ -435,21 +513,11 @@ impl App {
             if let Some(err) = &self.hotkey_error {
                 ui.label(RichText::new(err).color(RED).small());
             }
-            ui.horizontal(|ui| {
-                if ui.button("Open dashboard").clicked() {
-                    let _ = open::that_detached(&s.server);
-                }
-                if ui.button("Data folder").clicked() {
-                    let _ = open::that_detached(config::data_dir());
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Quit").on_hover_text("Stop tracking and remove the tray icon").clicked() {
-                        self.signals.quit.store(true, Ordering::SeqCst);
-                        ui.ctx().request_repaint();
-                    }
-                });
-            });
-            ui.label(RichText::new("Closing this window keeps RL Tracker running in the tray.").weak().small());
+            ui.label(
+                RichText::new("Closing this window keeps RL Tracker running in the tray. To stop it, use Quit in the menu (top right) or the tray icon.")
+                    .weak()
+                    .small(),
+            );
         });
     }
 }
@@ -473,6 +541,21 @@ fn hold_label(secs: u64) -> String {
 
 fn ui_weak() -> Color32 {
     Color32::from_gray(140)
+}
+
+/// The menu button: three lines (the default font has no "☰").
+fn menu_icon(ui: &mut egui::Ui) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(28.0, 24.0), egui::Sense::click());
+    let visuals = ui.style().interact(&response);
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, CornerRadius::same(4), visuals.weak_bg_fill);
+    }
+    let stroke = egui::Stroke::new(1.5, visuals.fg_stroke.color);
+    for dy in [-5.0, 0.0, 5.0] {
+        let y = rect.center().y + dy;
+        ui.painter().line_segment([egui::pos2(rect.center().x - 7.0, y), egui::pos2(rect.center().x + 7.0, y)], stroke);
+    }
+    response.on_hover_text("Menu")
 }
 
 /// A small status dot (the default font has no "●").

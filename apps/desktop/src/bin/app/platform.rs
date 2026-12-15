@@ -24,7 +24,7 @@ mod imp {
 
     /// True for the first instance; later ones should show it and exit.
     pub fn single_instance() -> bool {
-        use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
         use windows_sys::Win32::System::Threading::CreateMutexW;
         // One instance per data folder: a test copy with RL_TRACKER_HOME runs beside the real one.
         let mut name = String::from("Local\\RLTrackerApp");
@@ -35,10 +35,19 @@ mod imp {
             name.push_str(&format!("-{:x}", h.finish()));
         }
         let name = wide(&name);
-        // The handle stays open for the life of the process on purpose.
+        // The first instance keeps its handle open for the life of the process on
+        // purpose. Others close theirs, so the lock goes away when the first quits
+        // (an updated exe waits for that by asking again).
         unsafe {
             let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-            !handle.is_null() && GetLastError() != ERROR_ALREADY_EXISTS
+            if handle.is_null() {
+                return false;
+            }
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return false;
+            }
+            true
         }
     }
 

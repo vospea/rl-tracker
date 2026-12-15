@@ -4,8 +4,9 @@ Reads Rocket League's Stats API (TCP, port 49123), follows each online match and
 uploads the result to the RL Tracker website. Two programs share one core:
 
 - `rl-tracker-app`: the app. It lives in the system tray: left-click the icon
-  for a small window (account and linking, server, game status, last match,
-  upload queue, *Start with Windows*); right-click for Open / Quit. Closing
+  for a small window (account and linking, server, game status, upload queue;
+  the menu at the top right has the dashboard, data folder, settings, updates
+  and Quit); right-click the icon for Open / Quit. Closing
   the window keeps it running in the tray; launching it again shows the
   window. The icon gets a green dot while connected to the game and an amber
   one when it needs attention. With *Start with Windows* it starts hidden
@@ -26,6 +27,30 @@ cargo test
 cargo build --release      # target/release/rl-tracker.exe and rl-tracker-app.exe
 cargo install --path .     # put both on PATH (%USERPROFILE%\.cargo\bin)
 ```
+
+## Releases and updates
+
+`.github/workflows/release-desktop.yml` builds and publishes a release when a
+version tag is pushed:
+
+```sh
+# bump version in Cargo.toml first; the tag must match it
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+The release has `rl-tracker-app.exe` (what friends download),
+`rl-tracker.exe` and `SHA256SUMS.txt`. Releases are built with the live
+server as the default (repository variable `RL_TRACKER_DEFAULT_SERVER`
+overrides it).
+
+Copies built by the workflow update themselves from that repository's
+releases (the repository has to be public). They check at startup and every
+6 hours, and from *Check for updates* in the menu. A new version is only
+announced: *Update and restart* in the window installs it (it's disabled while
+a match waits to upload). The download is checked against `SHA256SUMS.txt`,
+swapped in for the running exe, and the new version is started. Local builds
+don't update (the menu says "development build"); to point one at a
+repository, build with `RL_TRACKER_UPDATE_REPO=owner/name`.
 
 ## Use
 
@@ -111,4 +136,4 @@ RL_STATS_PORT=49200 npm run client
 - `src/main.rs`: command-line client
 - `src/bin/app/`: the app: `window.rs` (egui window and tray), `worker.rs`
   (background tracking/uploading/linking), `platform.rs` (single instance,
-  Start with Windows)
+  Start with Windows), `update.rs` (updates from GitHub releases)

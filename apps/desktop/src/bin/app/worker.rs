@@ -16,9 +16,32 @@ use rl_tracker::engine::{self, Event, Listener, Output, Uploader};
 use rl_tracker::queue::Queue;
 use rl_tracker::tracker::Identity;
 
+use crate::update::{self, Release};
+
 /// Also the check-in that shows "Client online" on the website (which counts a
 /// client as offline after 3 minutes without one).
 const ME_REFRESH: Duration = Duration::from_secs(60);
+/// How often a running app looks for a new version (also once at startup).
+const UPDATE_CHECK: Duration = Duration::from_secs(6 * 60 * 60);
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum UpdateStatus {
+    /// Not built by the release workflow: no updates.
+    Off,
+    #[default]
+    Idle,
+    Checking,
+    /// Only after "Check for updates".
+    UpToDate,
+    Available(String),
+    Installing(String),
+    Failed(String),
+}
+
+enum UpdateMsg {
+    Checked { manual: bool, result: Result<Option<Release>> },
+    Installed(Result<()>),
+}
 
 /// What the window and tray show.
 #[derive(Debug, Clone, Default)]
@@ -43,6 +66,9 @@ pub struct State {
     pub hold_secs: u64,
     pub screenshot_key: String,
     pub problem: Option<String>,
+    pub update: UpdateStatus,
+    /// The new version is in place and started: the window should quit.
+    pub restart: bool,
 }
 
 pub enum Cmd {
@@ -55,6 +81,8 @@ pub enum Cmd {
     Screenshot,
     SetHold(u64),
     SetScreenshotKey(String),
+    CheckForUpdates,
+    InstallUpdate,
 }
 
 pub type Shared = Arc<Mutex<State>>;
@@ -143,6 +171,19 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<Result<Granted>>();
     let mut linking: Option<tokio::task::JoinHandle<()>> = None;
     let mut me_timer = tokio::time::interval(ME_REFRESH);
+    let mut update_timer = tokio::time::interval(UPDATE_CHECK);
+    let (update_tx, mut update_rx) = mpsc::unbounded_channel::<UpdateMsg>();
+    let mut release: Option<Release> = None;
+    if update::repo().is_none() {
+        update(&|s| s.update = UpdateStatus::Off);
+    }
+    let check_for_updates = |manual: bool| {
+        let tx = update_tx.clone();
+        tokio::spawn(async move {
+            let result = update::check().await;
+            let _ = tx.send(UpdateMsg::Checked { manual, result });
+        });
+    };
 
     loop {
         tokio::select! {
@@ -218,6 +259,22 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                     save(&cfg, &dir);
                     update(&|s| s.screenshot_key = key.clone());
                 }
+                Cmd::CheckForUpdates => {
+                    if update::repo().is_some() {
+                        update(&|s| s.update = UpdateStatus::Checking);
+                        check_for_updates(true);
+                    }
+                }
+                Cmd::InstallUpdate => {
+                    let Some(rel) = release.clone() else { continue };
+                    if matches!(state.lock().unwrap().update, UpdateStatus::Installing(_)) { continue }
+                    info!("updating to {}", rel.version);
+                    update(&|s| s.update = UpdateStatus::Installing(rel.version.clone()));
+                    let tx = update_tx.clone();
+                    tokio::spawn(async move {
+                        let _ = tx.send(UpdateMsg::Installed(update::install(&rel).await));
+                    });
+                }
                 Cmd::SetServer(server) => {
                     if cfg.token.is_some() || linking.is_some() {
                         continue; // the menu disables this; a link belongs to one server
@@ -251,6 +308,37 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                         let msg = format!("Linking failed: {e}");
                         update(&|s| { s.linking = None; s.link_url = None; s.problem = Some(msg.clone()); });
                     }
+                }
+            },
+            _ = update_timer.tick() => {
+                if update::repo().is_some() {
+                    check_for_updates(false);
+                }
+            },
+            Some(msg) = update_rx.recv() => match msg {
+                UpdateMsg::Checked { manual, result } => match result {
+                    Ok(Some(rel)) => {
+                        info!("version {} is available", rel.version);
+                        let v = rel.version.clone();
+                        release = Some(rel);
+                        update(&|s| if !matches!(s.update, UpdateStatus::Installing(_)) { s.update = UpdateStatus::Available(v.clone()) });
+                    }
+                    Ok(None) => update(&|s| if matches!(s.update, UpdateStatus::Checking | UpdateStatus::Failed(_)) {
+                        s.update = if manual { UpdateStatus::UpToDate } else { UpdateStatus::Idle };
+                    }),
+                    Err(e) => {
+                        warn!("update check failed: {e:#}");
+                        if manual {
+                            let msg = format!("Couldn't check for updates: {e}");
+                            update(&|s| s.update = UpdateStatus::Failed(msg.clone()));
+                        }
+                    }
+                },
+                UpdateMsg::Installed(Ok(())) => update(&|s| s.restart = true),
+                UpdateMsg::Installed(Err(e)) => {
+                    warn!("update failed: {e:#}");
+                    let msg = format!("Update failed: {e}");
+                    update(&|s| s.update = UpdateStatus::Failed(msg.clone()));
                 }
             },
             _ = me_timer.tick() => {
