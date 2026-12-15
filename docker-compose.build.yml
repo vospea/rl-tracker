@@ -1,0 +1,23 @@
+# Builds the production images (`npm run docker:build`) and pushes them to
+# Docker Hub (`npm run docker`, after `docker login`). docker-compose.prod.yml
+# runs them by the same names.
+#
+# Set DOCKERHUB_USER (and optionally TAG, default "latest") in the root .env
+# file, which compose reads automatically, or in your shell.
+
+name: rl-tracker-build
+
+services:
+  web:
+    image: ${DOCKERHUB_USER:?set DOCKERHUB_USER in .env}/rl-tracker-web:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runner
+
+  migrate:
+    image: ${DOCKERHUB_USER:?set DOCKERHUB_USER in .env}/rl-tracker-migrate:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: migrate

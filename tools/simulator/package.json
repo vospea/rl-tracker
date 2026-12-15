@@ -1,0 +1,16 @@
+{
+  "name": "@rl-tracker/simulator",
+  "private": true,
+  "description": "Fake Rocket League Stats API for testing the desktop client without the game",
+  "scripts": {
+    "simulate": "tsx simulate.ts",
+    "fake-client": "tsx fake-client.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/ws": "^8",
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "ws": "^8"
+  }
+}

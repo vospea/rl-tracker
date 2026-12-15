@@ -1,0 +1,21 @@
+# Local Postgres for the web app. Start with `npm run db:up`.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rltracker
+      POSTGRES_PASSWORD: rltracker
+      POSTGRES_DB: rltracker
+    ports:
+      - "5433:5432" # 5432 is often taken by a local Postgres
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rltracker"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:

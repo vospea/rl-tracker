@@ -1,0 +1,560 @@
+//! The window (egui) and the tray icon. Left-click the tray icon to show the
+//! window; closing it only hides it. The tray menu has Open and Quit.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+
+use anyhow::Result;
+use eframe::egui::{self, Color32, CornerRadius, IconData, Margin, RichText, ViewportBuilder, ViewportCommand};
+use global_hotkey::hotkey::HotKey;
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use tokio::sync::mpsc;
+use tracing::{info, warn};
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+use rl_tracker::config::{self, Config};
+use rl_tracker::icon::{self, Badge};
+
+use crate::platform::{self, WINDOW_TITLE};
+use crate::worker::{self, Cmd, Poke, Shared, State};
+
+const BLUE: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
+const GREEN: Color32 = Color32::from_rgb(0x0a, 0xac, 0x23);
+const AMBER: Color32 = Color32::from_rgb(0xf0, 0xa0, 0x20);
+const RED: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3d);
+const LOCAL_SERVER: &str = "http://localhost:3000";
+const WIDTH: f32 = 380.0;
+const SCREENSHOT_KEYS: [&str; 8] = ["off", "F5", "F6", "F7", "F8", "F9", "F10", "F11"];
+const HOLD_CHOICES: [u64; 7] = [0, 15, 30, 45, 60, 90, 120];
+
+pub fn run(dir: PathBuf, visible: bool) -> eframe::Result {
+    let size = 64;
+    let icon = IconData { rgba: icon::rgba(size, Badge::None), width: size, height: size };
+    let options = eframe::NativeOptions {
+        viewport: ViewportBuilder::default()
+            .with_title(WINDOW_TITLE)
+            .with_inner_size([WIDTH, 460.0])
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_visible(visible)
+            .with_icon(Arc::new(icon)),
+        ..Default::default()
+    };
+    eframe::run_native(
+        WINDOW_TITLE,
+        options,
+        Box::new(move |cc| Ok(Box::new(App::new(cc, dir)?) as Box<dyn eframe::App>)),
+    )
+}
+
+/// Set by the tray handlers (which run outside egui), read in `logic`.
+#[derive(Default)]
+struct Signals {
+    show: AtomicBool,
+    quit: AtomicBool,
+}
+
+struct App {
+    state: Shared,
+    cmds: mpsc::UnboundedSender<Cmd>,
+    signals: Arc<Signals>,
+    tray: TrayIcon,
+    tray_shown: Option<(Badge, String)>,
+    server_input: String,
+    server_seen: String,
+    server_error: Option<String>,
+    autostart: bool,
+    hotkeys: Option<GlobalHotKeyManager>,
+    hotkey: Option<HotKey>,
+    /// Id of the registered screenshot key, read by the hotkey handler (0 = none).
+    hotkey_id: Arc<AtomicU32>,
+    hotkey_error: Option<String>,
+}
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<Self> {
+        let ctx = cc.egui_ctx.clone();
+        style(&ctx);
+
+        // Background work on its own thread; it repaints the window when something changes.
+        let state: Shared = Arc::new(Mutex::new(State::default()));
+        let (cmds, cmd_rx) = mpsc::unbounded_channel();
+        let screenshot_key = Config::load(&dir).map(|c| c.screenshot_key().to_string()).unwrap_or_default();
+        {
+            let state = state.clone();
+            let repaint = ctx.clone();
+            let poke: Poke = Arc::new(move || repaint.request_repaint());
+            std::thread::Builder::new().name("worker".into()).spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio runtime");
+                rt.block_on(worker::run(dir, state, cmd_rx, poke));
+            })?;
+        }
+
+        // Tray: left-click opens the window, right-click shows Open / Quit.
+        let signals = Arc::new(Signals::default());
+        let open = MenuItem::new("Open RL Tracker", true, None);
+        let quit = MenuItem::new("Quit", true, None);
+        let menu = Menu::new();
+        menu.append_items(&[&open, &PredefinedMenuItem::separator(), &quit])?;
+        let tray = TrayIconBuilder::new()
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .with_tooltip(WINDOW_TITLE)
+            .with_icon(tray_image(Badge::None)?)
+            .build()?;
+        {
+            let (signals, ctx) = (signals.clone(), ctx.clone());
+            TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+                let open = matches!(
+                    e,
+                    TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }
+                        | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }
+                );
+                if open {
+                    signals.show.store(true, Ordering::SeqCst);
+                    ctx.request_repaint();
+                }
+            }));
+        }
+        {
+            let (signals, ctx) = (signals.clone(), ctx.clone());
+            let (open_id, quit_id): (MenuId, MenuId) = (open.id().clone(), quit.id().clone());
+            MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
+                if e.id == open_id {
+                    signals.show.store(true, Ordering::SeqCst);
+                } else if e.id == quit_id {
+                    signals.quit.store(true, Ordering::SeqCst);
+                }
+                ctx.request_repaint();
+            })));
+        }
+
+        // The screenshot key works while the game has focus (it's a system-wide hotkey).
+        let hotkey_id = Arc::new(AtomicU32::new(0));
+        {
+            let (cmds, ctx, current) = (cmds.clone(), ctx.clone(), hotkey_id.clone());
+            GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
+                if e.state == HotKeyState::Pressed && e.id == current.load(Ordering::SeqCst) {
+                    let _ = cmds.send(Cmd::Screenshot);
+                    ctx.request_repaint();
+                }
+            }));
+        }
+        let hotkeys = GlobalHotKeyManager::new().map_err(|e| warn!("hotkeys unavailable: {e}")).ok();
+
+        let mut app = Self {
+            state,
+            cmds,
+            signals,
+            tray,
+            tray_shown: None,
+            server_input: String::new(),
+            server_seen: String::new(),
+            server_error: None,
+            autostart: platform::autostart_enabled(),
+            hotkeys,
+            hotkey: None,
+            hotkey_id,
+            hotkey_error: None,
+        };
+        app.register_hotkey(&screenshot_key);
+        Ok(app)
+    }
+
+    /// Swaps the screenshot hotkey ("off" for none).
+    fn register_hotkey(&mut self, key: &str) {
+        let Some(manager) = &self.hotkeys else { return };
+        if let Some(old) = self.hotkey.take() {
+            let _ = manager.unregister(old);
+        }
+        self.hotkey_id.store(0, Ordering::SeqCst);
+        self.hotkey_error = None;
+        if key.eq_ignore_ascii_case("off") || key.is_empty() {
+            return;
+        }
+        match key.parse::<HotKey>() {
+            Ok(hotkey) => match manager.register(hotkey) {
+                Ok(()) => {
+                    self.hotkey_id.store(hotkey.id(), Ordering::SeqCst);
+                    self.hotkey = Some(hotkey);
+                }
+                Err(e) => self.hotkey_error = Some(format!("{key} is taken by another app ({e})")),
+            },
+            Err(e) => self.hotkey_error = Some(format!("can't use {key}: {e}")),
+        }
+    }
+
+    fn send(&self, cmd: Cmd) {
+        let _ = self.cmds.send(cmd);
+    }
+
+    /// Icon dot and tooltip, updated only when they change.
+    fn update_tray(&mut self, s: &State) {
+        let badge = badge(s);
+        let mut tip = format!("RL Tracker\n{}\n{}", account_line(s), if s.game { "In game" } else { "Waiting for Rocket League" });
+        if s.queued > 0 {
+            tip.push_str(&format!("\n{} waiting to upload", s.queued));
+        }
+        let tip: String = tip.chars().take(120).collect();
+        if self.tray_shown.as_ref() == Some(&(badge, tip.clone())) {
+            return;
+        }
+        if let Ok(img) = tray_image(badge) {
+            let _ = self.tray.set_icon(Some(img));
+        }
+        let _ = self.tray.set_tooltip(Some(&tip));
+        self.tray_shown = Some((badge, tip));
+    }
+}
+
+impl eframe::App for App {
+    /// Runs even while the window is hidden (when something calls request_repaint).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let quitting = self.signals.quit.load(Ordering::SeqCst);
+        if quitting {
+            info!("quitting");
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        } else if ctx.input(|i| i.viewport().close_requested()) {
+            // The window's X hides it; the app keeps tracking in the tray.
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+        }
+        if self.signals.show.swap(false, Ordering::SeqCst) {
+            ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+        let s = self.state.lock().unwrap().clone();
+        self.update_tray(&s);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let s = self.state.lock().unwrap().clone();
+        if s.server != self.server_seen {
+            self.server_seen = s.server.clone();
+            self.server_input = s.server.clone();
+        }
+
+        ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
+        let content = egui::Frame::central_panel(ui.style()).inner_margin(Margin::same(14)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            self.status(ui, &s);
+            self.account_card(ui, &s);
+            self.server_card(ui, &s);
+            self.game_card(ui, &s);
+            self.settings_card(ui, &s);
+        });
+
+        // Fit the window to its content (it changes, e.g. while a link code shows).
+        let want = content.response.rect.height().ceil();
+        let have = ui.ctx().input(|i| i.viewport().inner_rect.map(|r| r.height()));
+        if have.is_some_and(|h| (h - want).abs() > 1.0) {
+            ui.ctx().send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(WIDTH, want)));
+        }
+    }
+}
+
+// ---------------------------------------------------------------- sections
+
+impl App {
+    fn status(&self, ui: &mut egui::Ui, s: &State) {
+        ui.horizontal(|ui| {
+            let (color, text) = match badge(s) {
+                Badge::Good => (GREEN, "Tracking"),
+                Badge::Warn => (AMBER, "Needs attention"),
+                Badge::None => (Color32::GRAY, "Waiting for game"),
+            };
+            dot(ui, color);
+            ui.label(RichText::new(text).color(color).strong());
+        });
+    }
+
+    fn account_card(&mut self, ui: &mut egui::Ui, s: &State) {
+        card(ui, "ACCOUNT", |ui| {
+            if let Some(code) = &s.linking {
+                ui.label("Approve this code in your browser:");
+                ui.label(RichText::new(code).monospace().size(28.0).strong().color(BLUE));
+                ui.horizontal(|ui| {
+                    if let Some(url) = &s.link_url {
+                        if ui.button("Open browser again").clicked() {
+                            let _ = open::that_detached(url);
+                        }
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.send(Cmd::CancelLink);
+                    }
+                });
+            } else if s.linked && !s.unauthorized {
+                ui.horizontal(|ui| {
+                    ui.label("Signed in as");
+                    ui.label(RichText::new(s.user.as_deref().unwrap_or("…")).strong());
+                });
+                if ui.button("Unlink this PC").clicked() {
+                    self.send(Cmd::Unlink);
+                }
+            } else {
+                if s.unauthorized {
+                    ui.label(RichText::new("This PC was unlinked on the website.").color(AMBER));
+                } else {
+                    ui.label("Link this PC to your account to upload your matches.");
+                }
+                if primary_button(ui, "Link account").clicked() {
+                    self.send(Cmd::Link);
+                }
+            }
+        });
+    }
+
+    fn server_card(&mut self, ui: &mut egui::Ui, s: &State) {
+        card(ui, "SERVER", |ui| {
+            let can_change = !s.linked && s.linking.is_none();
+            if !can_change {
+                ui.label(RichText::new(host_label(&s.server)).monospace());
+                ui.label(RichText::new("Unlink first to change the server.").weak().small());
+                return;
+            }
+            ui.horizontal(|ui| {
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut self.server_input)
+                        .hint_text("https://…")
+                        .desired_width(ui.available_width() - 60.0),
+                );
+                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let changed = normalize_server(&self.server_input).as_deref() != Some(s.server.as_str());
+                if ui.add_enabled(changed, egui::Button::new("Save")).clicked() || (enter && changed) {
+                    match normalize_server(&self.server_input) {
+                        Some(url) => {
+                            self.server_error = None;
+                            let is_default = url == config::DEFAULT_SERVER;
+                            self.send(Cmd::SetServer((!is_default).then_some(url)));
+                        }
+                        None => self.server_error = Some("That isn't a website address.".into()),
+                    }
+                }
+            });
+            if let Some(err) = &self.server_error {
+                ui.label(RichText::new(err).color(RED).small());
+            }
+            let show_default = s.server != config::DEFAULT_SERVER;
+            let show_local = config::DEFAULT_SERVER != LOCAL_SERVER && s.server != LOCAL_SERVER;
+            if !show_default && !show_local {
+                return;
+            }
+            ui.horizontal(|ui| {
+                if show_default && ui.small_button("Use default").clicked() {
+                    self.server_error = None;
+                    self.send(Cmd::SetServer(None));
+                }
+                if show_local && ui.small_button("Use localhost (development)").clicked()
+                {
+                    self.server_error = None;
+                    self.send(Cmd::SetServer(Some(LOCAL_SERVER.into())));
+                }
+            });
+        });
+    }
+
+    fn game_card(&self, ui: &mut egui::Ui, s: &State) {
+        card(ui, "ROCKET LEAGUE", |ui| {
+            ui.horizontal(|ui| {
+                let (color, text) =
+                    if s.game { (GREEN, "Connected") } else { (Color32::GRAY, "Waiting for Rocket League") };
+                dot(ui, color);
+                ui.label(text);
+            });
+            let (color, line) = self.upload_status(s);
+            ui.label(RichText::new(line).color(color));
+            if s.held_until.is_some() {
+                ui.ctx().request_repaint_after(Duration::from_millis(500));
+            }
+        });
+    }
+
+    /// One line: waiting to upload (with the screenshot key), problems, or done.
+    fn upload_status(&self, s: &State) -> (Color32, String) {
+        if let Some((false, msg)) = &s.shot_message {
+            if s.held_until.is_some() {
+                return (AMBER, msg.clone());
+            }
+        }
+        if let Some(until) = s.held_until {
+            let left = until.saturating_duration_since(Instant::now()).as_secs();
+            let mut line = format!("Uploading in {left}s");
+            if self.hotkey.is_some() {
+                line.push_str(&format!(" · {} for a screenshot", s.screenshot_key));
+            }
+            if let Some((true, msg)) = &s.shot_message {
+                line = format!("{msg} · uploading in {left}s");
+            }
+            return (BLUE, line);
+        }
+        match (&s.problem, s.queued) {
+            (Some(p), _) => (AMBER, p.clone()),
+            (None, 0) => (ui_weak(), "All matches uploaded".into()),
+            (None, n) if !s.linked || s.unauthorized => (AMBER, format!("{n} match(es) waiting: link to upload")),
+            (None, n) => (Color32::GRAY, format!("{n} match(es) waiting to upload")),
+        }
+    }
+
+    fn settings_card(&mut self, ui: &mut egui::Ui, s: &State) {
+        card(ui, "SETTINGS", |ui| {
+            if ui.checkbox(&mut self.autostart, "Start with Windows").changed() {
+                if let Err(e) = platform::set_autostart(self.autostart) {
+                    warn!("couldn't change Start with Windows: {e}");
+                }
+                self.autostart = platform::autostart_enabled();
+            }
+            egui::Grid::new("settings-grid").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                ui.label("Screenshot key");
+                let mut key = s.screenshot_key.clone();
+                egui::ComboBox::from_id_salt("shot-key").width(110.0).selected_text(&key).show_ui(ui, |ui| {
+                    for k in SCREENSHOT_KEYS {
+                        ui.selectable_value(&mut key, k.to_string(), k);
+                    }
+                });
+                if key != s.screenshot_key {
+                    self.register_hotkey(&key);
+                    self.send(Cmd::SetScreenshotKey(key));
+                }
+                ui.end_row();
+                ui.label("Upload after");
+                let mut secs = s.hold_secs;
+                egui::ComboBox::from_id_salt("hold").width(110.0).selected_text(hold_label(secs)).show_ui(ui, |ui| {
+                    for c in HOLD_CHOICES {
+                        ui.selectable_value(&mut secs, c, hold_label(c));
+                    }
+                });
+                if secs != s.hold_secs {
+                    self.send(Cmd::SetHold(secs));
+                }
+                ui.end_row();
+            });
+            if let Some(err) = &self.hotkey_error {
+                ui.label(RichText::new(err).color(RED).small());
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Open dashboard").clicked() {
+                    let _ = open::that_detached(&s.server);
+                }
+                if ui.button("Data folder").clicked() {
+                    let _ = open::that_detached(config::data_dir());
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Quit").on_hover_text("Stop tracking and remove the tray icon").clicked() {
+                        self.signals.quit.store(true, Ordering::SeqCst);
+                        ui.ctx().request_repaint();
+                    }
+                });
+            });
+            ui.label(RichText::new("Closing this window keeps RL Tracker running in the tray.").weak().small());
+        });
+    }
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::group(ui.style())
+        .inner_margin(Margin::same(12))
+        .corner_radius(CornerRadius::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).small().strong().weak());
+            add(ui);
+        });
+}
+
+fn hold_label(secs: u64) -> String {
+    if secs == 0 { "right away".into() } else { format!("{secs} s") }
+}
+
+fn ui_weak() -> Color32 {
+    Color32::from_gray(140)
+}
+
+/// A small status dot (the default font has no "●").
+fn dot(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 4.0, color);
+}
+
+fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.add(
+        egui::Button::new(RichText::new(text).strong().color(Color32::WHITE))
+            .fill(BLUE)
+            .min_size(egui::vec2(ui.available_width(), 32.0)),
+    )
+}
+
+fn style(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.selection.bg_fill = BLUE;
+    visuals.hyperlink_color = BLUE;
+    ctx.set_visuals(visuals);
+}
+
+fn badge(s: &State) -> Badge {
+    if !s.linked || s.unauthorized || s.problem.is_some() {
+        Badge::Warn
+    } else if s.game {
+        Badge::Good
+    } else {
+        Badge::None
+    }
+}
+
+fn account_line(s: &State) -> String {
+    if let Some(code) = &s.linking {
+        format!("Approve code {code} in your browser")
+    } else if s.unauthorized {
+        "Unlinked on the website".into()
+    } else if let (true, Some(user)) = (s.linked, &s.user) {
+        format!("Signed in as {user}")
+    } else {
+        "Not linked".into()
+    }
+}
+
+fn tray_image(badge: Badge) -> Result<Icon> {
+    const SIZE: u32 = 32;
+    Ok(Icon::from_rgba(icon::rgba(SIZE, badge), SIZE, SIZE)?)
+}
+
+/// "https://example.com/" → "example.com".
+fn host_label(url: &str) -> String {
+    url.trim_start_matches("https://").trim_start_matches("http://").trim_end_matches('/').to_string()
+}
+
+/// Turns typed text into a server origin such as `https://example.com`
+/// (adds https:// when missing; drops any path).
+fn normalize_server(text: &str) -> Option<String> {
+    let text = text.trim();
+    if text.is_empty() || text.contains(char::is_whitespace) {
+        return None;
+    }
+    let with_scheme = if text.contains("://") { text.to_string() } else { format!("https://{text}") };
+    let url = reqwest::Url::parse(&with_scheme).ok()?;
+    let host_ok = url.host_str().is_some_and(|h| h.contains('.') || h == "localhost");
+    if !matches!(url.scheme(), "http" | "https") || !host_ok {
+        return None;
+    }
+    Some(url.origin().ascii_serialization())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_server_addresses() {
+        assert_eq!(normalize_server("rl-tracker.example.nl").as_deref(), Some("https://rl-tracker.example.nl"));
+        assert_eq!(normalize_server(" https://x.nl/link?code=1 ").as_deref(), Some("https://x.nl"));
+        assert_eq!(normalize_server("http://localhost:3000/").as_deref(), Some("http://localhost:3000"));
+        assert_eq!(normalize_server("not a url"), None);
+        assert_eq!(normalize_server("ftp://x.nl"), None);
+        assert_eq!(normalize_server("intranet"), None);
+    }
+}

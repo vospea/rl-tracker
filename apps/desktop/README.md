@@ -1,0 +1,114 @@
+# RL Tracker – native client
+
+Reads Rocket League's Stats API (TCP, port 49123), follows each online match and
+uploads the result to the RL Tracker website. Two programs share one core:
+
+- `rl-tracker-app`: the app. It lives in the system tray: left-click the icon
+  for a small window (account and linking, server, game status, last match,
+  upload queue, *Start with Windows*); right-click for Open / Quit. Closing
+  the window keeps it running in the tray; launching it again shows the
+  window. The icon gets a green dot while connected to the game and an amber
+  one when it needs attention. With *Start with Windows* it starts hidden
+  (`--background`). Logs go to `client.log` in the data folder.
+- `rl-tracker`: the same from a terminal, plus `link` / `unlink` / `status`.
+
+Both use the same data folder, so linking in one links the other. Run one of
+them, not both (both would upload the same matches; the server ignores the
+duplicates).
+
+## Build
+
+Requires Rust (GNU toolchain) and MinGW-w64 on `PATH` (installed with
+`winget install BrechtSanders.WinLibs.POSIX.UCRT`).
+
+```sh
+cargo test
+cargo build --release      # target/release/rl-tracker.exe and rl-tracker-app.exe
+cargo install --path .     # put both on PATH (%USERPROFILE%\.cargo\bin)
+```
+
+## Use
+
+```sh
+rl-tracker link            # once: opens the site, you approve the code
+rl-tracker                 # track and upload (leave it running while you play)
+rl-tracker status          # link, your in-game IDs, upload queue
+rl-tracker unlink          # revoke this PC's token
+```
+
+From the repo root, `npm run client -- link` and `npm run client` do the same.
+
+`link` takes `--server <url>` (default `http://localhost:3000`, or
+`RL_TRACKER_SERVER`) and `--name <device name>` (default: the PC's name).
+
+**Screenshots (app only):** a finished match waits 30 s before it uploads
+(*Upload after* in the window). Press the screenshot key (default F8, works
+while the game has focus) on the post-match/MMR screen to capture the Rocket
+League window; it's saved as `screenshots\<match>-<n>.png` in the data folder
+and attached to the waiting match. Nothing is uploaded yet; reading the MMR
+from them comes next. Capture uses Windows Graphics Capture (like OBS); use
+borderless or windowed mode. The key is taken system-wide while the app runs.
+
+Matches are queued even before the PC is linked, and uploaded once it is.
+Every finished match is first written to `queue\` in the data folder and then
+uploaded, so matches survive a server outage, no internet or closing the client;
+they're retried with backoff (5 s up to 5 min). Matches the server refuses for
+good (invalid data) are moved to `queue\rejected\`. Offline/private matches
+without a match GUID are not tracked.
+
+The client identifies you by the in-game IDs on your account (fetched from
+`/api/me` at start: your Steam ID after signing in with Steam), and otherwise by
+the team the game streams live car data for.
+
+### Which website it uploads to
+
+The server is saved in `config.json` when linking. A fresh install uses the
+built-in default: `http://localhost:3000`, or whatever `RL_TRACKER_DEFAULT_SERVER`
+was set to at build time. Build the copies you hand out with:
+
+```powershell
+$env:RL_TRACKER_DEFAULT_SERVER = "https://your-domain"; cargo build --release
+```
+
+To use another server, change it under *Server* in the app window (only while
+not linked; unlinking resets it to the default), or run
+`rl-tracker link --server https://your-domain`.
+
+Data folder: `%APPDATA%\rl-tracker` (`config.json` with the server and token,
+`queue\`); set `RL_TRACKER_HOME` to use another.
+
+| Option (tracking) | Default | |
+|---|---|---|
+| `--host` / `RL_STATS_HOST` | `127.0.0.1` | |
+| `--port` / `RL_STATS_PORT` | `49123` | `Port=` in `TAGame\Config\DefaultStatsAPI.ini` |
+| `--me <name or PrimaryId>` | – | extra ID that is you |
+| `--offline` | off | don't upload |
+| `--log <file>` | – | append each finished match as a JSON line |
+| `--json` | off | also print each match as JSON |
+
+`RUST_LOG=debug` gives more output.
+
+## Testing without the game
+
+With Rocket League closed, or on another port as here:
+
+```sh
+RL_STATS_PORT=49200 npm run simulate -- --matches 3 --size 2   # from the repo root
+RL_STATS_PORT=49200 npm run client
+```
+
+## Layout
+
+- `src/decoder.rs`: splits the TCP stream into JSON messages
+- `src/protocol.rs`: Stats API message types
+- `src/tracker.rs`: match state machine
+- `src/summary.rs`: the finished-match record (upload format, `schemaVersion` 1)
+- `src/config.rs`: data folder and `config.json`
+- `src/api.rs`: website API (linking, `/api/me`, uploads)
+- `src/queue.rs`: on-disk upload queue and the upload loop
+- `src/engine.rs`: game connection loop, uploader, link flow (shared)
+- `src/icon.rs`: the icon, drawn in code (tray and, via `build.rs`, the .exe)
+- `src/main.rs`: command-line client
+- `src/bin/app/`: the app: `window.rs` (egui window and tray), `worker.rs`
+  (background tracking/uploading/linking), `platform.rs` (single instance,
+  Start with Windows)

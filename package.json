@@ -1,0 +1,22 @@
+{
+  "name": "rl-tracker",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "tools/simulator"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "lint": "npm run lint -w apps/web",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate -w apps/web",
+    "simulate": "npm run simulate -w tools/simulator --",
+    "client": "cargo run --release --manifest-path apps/desktop/Cargo.toml --",
+    "app": "cargo run --release --manifest-path apps/desktop/Cargo.toml --bin rl-tracker-app",
+    "client:install": "cargo install --path apps/desktop",
+    "docker:build": "docker compose -f docker-compose.build.yml build",
+    "docker": "docker compose -f docker-compose.build.yml build --push"
+  }
+}

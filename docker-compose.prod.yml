@@ -1,0 +1,71 @@
+# Production: Postgres + migrations + the site, behind an existing Traefik
+# (external `proxy` network, `websecure` entrypoint, `cloudflare` cert resolver).
+# Uses the images from Docker Hub (built and pushed with `npm run docker`), so
+# the server only needs this file and .env.production.
+#
+#   cp .env.production.example .env.production   # fill it in
+#   docker compose -f docker-compose.prod.yml --env-file .env.production pull
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+
+name: rl-tracker-prod # separate from the dev database (docker-compose.yml)
+
+x-database-url: &database-url postgresql://${POSTGRES_USER:-rltracker}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-rltracker}
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rltracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-rltracker}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # No published port: only the other services can reach it.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    image: ${DOCKERHUB_USER:?set DOCKERHUB_USER}/rl-tracker-migrate:${TAG:-latest}
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    image: ${DOCKERHUB_USER:?set DOCKERHUB_USER}/rl-tracker-web:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: *database-url
+      # Must be the exact public URL (Steam sign-in and the client's link page use it).
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://${DOMAIN:-rl-tracker.lexwuestenenk.nl}}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+      STEAM_API_KEY: ${STEAM_API_KEY:-}
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # `proxy` for Traefik, `default` to reach the database.
+    networks:
+      - proxy
+      - default
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.routers.rl-tracker.rule=Host(`${DOMAIN:-rl-tracker.lexwuestenenk.nl}`)
+      - traefik.http.routers.rl-tracker.entrypoints=websecure
+      - traefik.http.routers.rl-tracker.tls=true
+      - traefik.http.routers.rl-tracker.tls.certresolver=cloudflare
+      - traefik.http.services.rl-tracker.loadbalancer.server.port=3000
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  db-data:

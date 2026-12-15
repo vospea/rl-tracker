@@ -1,0 +1,224 @@
+// RL Tracker web server. Matches are uploaded by the desktop client
+// (apps/desktop) through POST /api/ingest.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Auth (better-auth core tables)
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions       Session[]
+  accounts       Account[]
+  devices        Device[]
+  deviceCodes    DeviceCode[]
+  playerAccounts PlayerAccount[]
+  participations MatchParticipant[]
+  settings       UserSettings?
+
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ---------------------------------------------------------------------------
+// Desktop clients
+// ---------------------------------------------------------------------------
+
+/// A linked desktop client. The token itself is never stored, only its hash.
+model Device {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name       String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+
+  participations MatchParticipant[]
+
+  @@index([userId])
+}
+
+/// One device-linking attempt (OAuth 2.0 device authorization flow, RFC 8628).
+model DeviceCode {
+  id             String    @id @default(cuid())
+  /// Hash of the secret code the client polls with.
+  deviceCodeHash String    @unique
+  /// Short code the user types or confirms on the website, e.g. "KQ7F-2XMB".
+  userCode       String    @unique
+  deviceName     String
+  /// PENDING -> APPROVED -> CONSUMED, or DENIED / expired
+  status         String    @default("PENDING")
+  userId         String?
+  user           User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt      DateTime
+  lastPolledAt   DateTime?
+  createdAt      DateTime  @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Players and matches
+// ---------------------------------------------------------------------------
+
+/// An in-game identity ("Epic|abc…|0", "Steam|7656…|0", …) owned by a user.
+/// Verified when it comes from signing in with that platform (Steam). Until
+/// then the first account whose client reports it as "me" claims it, and a
+/// verified sign-in takes it over.
+model PlayerAccount {
+  id         String   @id @default(cuid())
+  primaryId  String   @unique
+  /// Proven by signing in with the platform (not just claimed by a client).
+  verified   Boolean  @default(false)
+  /// Epic, Steam, PS4, XboxOne, Switch, …
+  platform   String
+  /// Last in-game name seen for this ID.
+  name       String
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  participations MatchParticipant[]
+
+  @@index([userId])
+}
+
+/// Facts about a match that are the same for everyone in it. Friends in the
+/// same lobby upload the same match; it is stored once (unique MatchGuid).
+/// Players without an account are not stored (privacy).
+model Match {
+  id          String   @id @default(cuid())
+  guid        String   @unique
+  /// Detected from team size / arena (see src/lib/playlists.ts).
+  playlist    String
+  arena       String?
+  teamSize    Int
+  startedAt   DateTime
+  endedAt     DateTime
+  overtime    Boolean  @default(false)
+  /// 0 = blue, 1 = orange; null when nobody saw the end.
+  winnerTeam  Int?
+  blueScore   Int      @default(0)
+  orangeScore Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  participants MatchParticipant[]
+
+  @@index([endedAt])
+}
+
+/// One user's side of a match: their result and their own stats.
+model MatchParticipant {
+  id              String         @id @default(cuid())
+  matchId         String
+  match           Match          @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId        String?
+  device          Device?        @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  playerAccountId String?
+  playerAccount   PlayerAccount? @relation(fields: [playerAccountId], references: [id], onDelete: SetNull)
+
+  /// Per user, because you can override it (Rumble, Snow Day, …).
+  playlist  String
+  /// RANKED | CASUAL | TOURNAMENT | PRIVATE (the user's "queueing for" setting)
+  queue     String
+  team      Int?
+  won       Boolean?
+  /// You left before the end (counts as a loss).
+  abandoned Boolean  @default(false)
+  endedAt   DateTime
+
+  /// Your own stats; null when the client didn't know which player you were.
+  score     Int?
+  goals     Int?
+  shots     Int?
+  assists   Int?
+  saves     Int?
+  demos     Int?
+  touches   Int?
+  /// MMR after the match and its change, from the client's scoreboard screenshot.
+  mmr       Int?
+  mmrChange Int?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([matchId, userId])
+  @@index([userId, endedAt])
+  @@index([userId, playlist, endedAt])
+}
+
+model UserSettings {
+  userId            String    @id
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Queue applied to newly uploaded matches.
+  queue             String    @default("RANKED")
+  /// "AUTO" or a playlist key, applied to newly uploaded matches.
+  playlistOverride  String    @default("AUTO")
+  sessionGapMinutes Int       @default(30)
+  sessionResetAt    DateTime?
+  trackingPaused    Boolean   @default(false)
+}
