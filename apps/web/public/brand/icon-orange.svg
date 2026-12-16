@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- RL Tracker app icon (orange T on black): R and L upright, a sideways T (the left stroke and the bar) through them. -->
+  <rect width="128" height="128" rx="28" fill="#000"/>
+  <svg x="16" y="22" width="96" height="84" viewBox="-6 -4 124 108">
+  <g transform="skewX(-10) translate(18 0)" fill="#fff">
+    <path d="M22 0H60V42H22V30H40V16H22Z"/>
+    <path d="M40 64H60V100H40Z"/>
+    <path fill-rule="evenodd" d="M62 0H82V42H62Z M62 64H82V82H106V100H62Z"/>
+    <path fill="#ff8a1f" d="M0 0H20V44H106V62H20V100H0Z"/>
+  </g>
+  </svg>
+</svg>

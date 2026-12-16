@@ -1,7 +1,10 @@
 # Builds the Windows desktop client and publishes it as a GitHub release.
 #
-#   1. Bump `version` in apps/desktop/Cargo.toml (e.g. 0.2.0) and commit.
-#   2. git tag v0.2.0 && git push origin v0.2.0
+#   1. Bump `version` in apps/desktop/Cargo.toml (e.g. 0.5.0) and commit
+#      as "Release 0.5.0".
+#   2. git tag v0.5.0 && git push && git push origin v0.5.0
+#
+# Full steps: "How to release" in apps/desktop/README.md.
 #
 # The release gets rl-tracker-app.exe (the tray app, what friends download),
 # rl-tracker.exe (the CLI) and SHA256SUMS.txt.

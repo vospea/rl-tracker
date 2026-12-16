@@ -31,12 +31,64 @@ cargo install --path .     # put both on PATH (%USERPROFILE%\.cargo\bin)
 ## Releases and updates
 
 `.github/workflows/release-desktop.yml` builds and publishes a release when a
-version tag is pushed:
+version tag is pushed.
 
-```sh
-# bump version in Cargo.toml first; the tag must match it
-git tag v0.2.0 && git push origin v0.2.0
-```
+### How to release
+
+Example for version 0.5.0; use the next version number each time.
+
+1. **Set the version.** In `apps/desktop/Cargo.toml`, change
+   `version = "0.4.0"` to `version = "0.5.0"`.
+2. **Update `Cargo.lock`.** From `apps/desktop`, run `cargo check` (or any
+   build). This writes the new version into `Cargo.lock`.
+3. **Commit everything.** The commit message is always exactly `Release X.Y.Z`:
+
+   ```sh
+   git add .
+   git commit -m "Release 0.5.0"
+   ```
+
+4. **Tag the commit.** The tag is the version with a `v` in front:
+
+   ```sh
+   git tag v0.5.0
+   ```
+
+5. **Push the commit and the tag:**
+
+   ```sh
+   git push
+   git push origin v0.5.0
+   ```
+
+6. **Watch the build.** On GitHub, the *Actions* tab shows a run named
+   "Release 0.5.0". It takes about 5 minutes.
+7. **Check the release.** When the run is green, *Releases* has
+   "RL Tracker 0.5.0", with `rl-tracker-app.exe`, `rl-tracker.exe` and
+   `SHA256SUMS.txt`.
+
+Running apps then find the update on their own: at startup, every 6 hours, or
+right away with *Check for updates* in the menu. New friends download
+`rl-tracker-app.exe` from the latest release.
+
+**If the run fails:**
+
+- *"Tag v0.5.0 doesn't match version …"*: the tag and `Cargo.toml` disagree.
+  Delete the tag with `git tag -d v0.5.0 && git push origin :refs/tags/v0.5.0`,
+  fix the version, commit, then tag and push again.
+- *Tests or build fail*: fix the code, commit, then move the tag to the new
+  commit in the same way (delete the tag, `git tag v0.5.0`, push it again).
+  No release is published until a run succeeds.
+
+Never reuse a version number that is already released. A running app only
+updates to a *higher* version, so a re-released 0.5.0 would never reach
+anyone who already has 0.5.0.
+
+Running the workflow by hand (*Actions → Release desktop client → Run
+workflow*) only builds: the exes are an artifact on that run, and no release
+is made.
+
+### What a release contains
 
 The release has `rl-tracker-app.exe` (what friends download),
 `rl-tracker.exe` and `SHA256SUMS.txt`. Releases are built with the live

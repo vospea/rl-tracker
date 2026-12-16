@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DevPasswordForm, SteamIcon } from "@/components/login-form";
+import { Logo } from "@/components/logo";
 import { passwordLoginEnabled } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 
@@ -38,6 +39,7 @@ async function Login({ searchParams }: PageProps<"/login">) {
   return (
     <Card>
       <CardHeader>
+        <Logo className="mb-2 h-10" />
         <CardTitle className="text-xl">Sign in to RL Tracker</CardTitle>
         <CardDescription>
           Sign in with the account you play Rocket League on. It proves which in-game player is you.
