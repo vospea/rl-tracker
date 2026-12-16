@@ -21,7 +21,7 @@ use rl_tracker::icon::{self, Badge};
 
 use crate::platform::{self, WINDOW_TITLE};
 use crate::update;
-use crate::worker::{self, Cmd, Poke, Shared, State, UpdateStatus};
+use crate::worker::{self, Cmd, Poke, Shared, State, StatsApi, UpdateStatus};
 
 const BLUE: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
 const GREEN: Color32 = Color32::from_rgb(0x0a, 0xac, 0x23);
@@ -463,12 +463,43 @@ impl App {
                 dot(ui, color);
                 ui.label(text);
             });
+            self.stats_api(ui, s);
             let (color, line) = self.upload_status(s);
             ui.label(RichText::new(line).color(color));
             if s.held_until.is_some() {
                 ui.ctx().request_repaint_after(Duration::from_millis(500));
             }
         });
+    }
+
+    /// The "Turn on Stats API" fix, while the game's setting is off.
+    fn stats_api(&self, ui: &mut egui::Ui, s: &State) {
+        match &s.stats_api {
+            StatsApi::Off(_) | StatsApi::Failed(_) => {
+                ui.label(
+                    RichText::new("Rocket League's Stats API is turned off, so your matches can't be tracked.")
+                        .color(AMBER),
+                );
+                if let StatsApi::Failed(msg) = &s.stats_api {
+                    ui.label(RichText::new(msg).color(RED).small());
+                }
+                let button = egui::Button::new("Turn on Stats API");
+                if ui
+                    .add(button)
+                    .on_hover_text("Changes TAGame\\Config\\DefaultStatsAPI.ini in the game folder. Windows may ask for permission.")
+                    .clicked()
+                {
+                    self.send(Cmd::EnableStatsApi);
+                }
+            }
+            StatsApi::Enabling => {
+                ui.label(RichText::new("Turning on the Stats API…").color(BLUE));
+            }
+            StatsApi::JustEnabled => {
+                ui.label(RichText::new("Stats API turned on. Restart Rocket League if it's open.").color(GREEN));
+            }
+            StatsApi::Unknown | StatsApi::On => {}
+        }
     }
 
     /// One line: waiting to upload (with the screenshot key), problems, or done.
@@ -600,7 +631,8 @@ fn style(ctx: &egui::Context) {
 }
 
 fn badge(s: &State) -> Badge {
-    if !s.linked || s.unauthorized || s.problem.is_some() {
+    let api_off = matches!(s.stats_api, StatsApi::Off(_) | StatsApi::Failed(_));
+    if !s.linked || s.unauthorized || s.problem.is_some() || api_off {
         Badge::Warn
     } else if s.game {
         Badge::Good

@@ -11,5 +11,6 @@ pub mod ocr;
 pub mod protocol;
 pub mod queue;
 pub mod scoreboard;
+pub mod statsapi;
 pub mod summary;
 pub mod tracker;

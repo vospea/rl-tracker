@@ -1,7 +1,13 @@
-//! Windows specifics: one instance at a time, and "Start with Windows".
+//! Windows specifics: one instance at a time, "Start with Windows", and
+//! asking for administrator rights to turn on the Stats API.
 
 /// Passed by the "Start with Windows" entry: start hidden in the tray.
 pub const BACKGROUND_FLAG: &str = "--background";
+
+/// `--enable-stats-api <ini>`: only turn on the Stats API in that file and exit
+/// (0 = done). The app runs itself like this as administrator when the game
+/// folder isn't writable.
+pub const ENABLE_STATS_API_FLAG: &str = "--enable-stats-api";
 
 /// The window title, also used to find the running instance.
 pub const WINDOW_TITLE: &str = "RL Tracker";
@@ -67,6 +73,39 @@ mod imp {
         }
     }
 
+    /// Runs this exe again as administrator (Windows asks the user) with
+    /// `--enable-stats-api <ini>`, and waits for it. Returns its exit code.
+    pub fn enable_stats_api_elevated(ini: &std::path::Path) -> io::Result<u32> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
+        use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+        let exe = wide(&std::env::current_exe()?.to_string_lossy());
+        let params = wide(&format!("{} \"{}\"", super::ENABLE_STATS_API_FLAG, ini.display()));
+        let verb = wide("runas");
+        unsafe {
+            let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+            info.fMask = SEE_MASK_NOCLOSEPROCESS;
+            info.lpVerb = verb.as_ptr();
+            info.lpFile = exe.as_ptr();
+            info.lpParameters = params.as_ptr();
+            info.nShow = SW_HIDE;
+            if ShellExecuteExW(&mut info) == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            if info.hProcess.is_null() {
+                return Err(io::Error::other("no process"));
+            }
+            WaitForSingleObject(info.hProcess, INFINITE);
+            let mut code = 1u32;
+            GetExitCodeProcess(info.hProcess, &mut code);
+            CloseHandle(info.hProcess);
+            Ok(code)
+        }
+    }
+
     fn exe() -> io::Result<String> {
         Ok(format!("\"{}\"", std::env::current_exe()?.display()))
     }
@@ -101,6 +140,9 @@ mod imp {
         false
     }
     pub fn set_autostart(_on: bool) -> std::io::Result<()> {
+        Err(std::io::Error::other("only supported on Windows"))
+    }
+    pub fn enable_stats_api_elevated(_ini: &std::path::Path) -> std::io::Result<u32> {
         Err(std::io::Error::other("only supported on Windows"))
     }
 }

@@ -14,9 +14,11 @@ use rl_tracker::api::{Api, Granted};
 use rl_tracker::config::Config;
 use rl_tracker::engine::{self, Event, Listener, Output, Uploader};
 use rl_tracker::queue::Queue;
+use rl_tracker::statsapi;
 use rl_tracker::tracker::Identity;
 
 use crate::overlay::{self, Tone};
+use crate::platform;
 use crate::update::{self, Release};
 
 /// Also the check-in that shows "Client online" on the website (which counts a
@@ -36,6 +38,21 @@ pub enum UpdateStatus {
     UpToDate,
     Available(String),
     Installing(String),
+    Failed(String),
+}
+
+/// Rocket League's Stats API setting (see `rl_tracker::statsapi`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum StatsApi {
+    /// Not checked yet, or the game wasn't found: nothing to show.
+    #[default]
+    Unknown,
+    On,
+    /// Off in these setting files: no matches can be tracked.
+    Off(Vec<PathBuf>),
+    Enabling,
+    /// Turned on by the app: the game needs a restart to pick it up.
+    JustEnabled,
     Failed(String),
 }
 
@@ -68,6 +85,7 @@ pub struct State {
     pub screenshot_key: String,
     pub problem: Option<String>,
     pub update: UpdateStatus,
+    pub stats_api: StatsApi,
     /// The new version is in place and started: the window should quit.
     pub restart: bool,
 }
@@ -84,6 +102,8 @@ pub enum Cmd {
     SetScreenshotKey(String),
     CheckForUpdates,
     InstallUpdate,
+    /// Turn on Rocket League's Stats API (asks for administrator rights if needed).
+    EnableStatsApi,
 }
 
 pub type Shared = Arc<Mutex<State>>;
@@ -117,7 +137,13 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
     let listener: Listener = {
         let update = update.clone();
         Arc::new(move |ev: Event| match ev {
-            Event::GameConnected => update(&|s| s.game = true),
+            Event::GameConnected => update(&|s| {
+                s.game = true;
+                // It's evidently on.
+                if matches!(s.stats_api, StatsApi::Off(_) | StatsApi::JustEnabled | StatsApi::Failed(_)) {
+                    s.stats_api = StatsApi::On;
+                }
+            }),
             Event::GameDisconnected => update(&|s| s.game = false),
             Event::MatchFinished(m) => {
                 let line = m.display_line().split_whitespace().collect::<Vec<_>>().join(" ");
@@ -292,6 +318,24 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                         let _ = tx.send(UpdateMsg::Installed(update::install(&rel).await));
                     });
                 }
+                Cmd::EnableStatsApi => {
+                    let StatsApi::Off(inis) = state.lock().unwrap().stats_api.clone() else { continue };
+                    update(&|s| s.stats_api = StatsApi::Enabling);
+                    let update = update.clone();
+                    tokio::spawn(async move {
+                        let res = tokio::task::spawn_blocking(move || enable_stats_api(&inis))
+                            .await
+                            .unwrap_or_else(|e| Err(e.to_string()));
+                        let status = match res {
+                            Ok(()) => StatsApi::JustEnabled,
+                            Err(msg) => {
+                                warn!("couldn't turn on the Stats API: {msg}");
+                                StatsApi::Failed(msg)
+                            }
+                        };
+                        update(&|s| s.stats_api = status.clone());
+                    });
+                }
                 Cmd::SetServer(server) => {
                     if cfg.token.is_some() || linking.is_some() {
                         continue; // the menu disables this; a link belongs to one server
@@ -359,6 +403,7 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                 }
             },
             _ = me_timer.tick() => {
+                check_stats_api(&state, &update);
                 if cfg.token.is_some() {
                     let before = (cfg.user_name.clone(), cfg.me_ids.clone());
                     refresh_me(&mut cfg, &identity_tx, &update).await;
@@ -369,6 +414,60 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
             },
         }
     }
+}
+
+/// Looks at the game's setting file (not while the game is connected, which
+/// shows it's on) and updates the status, keeping one the user should still see.
+fn check_stats_api(state: &Shared, update: &impl Fn(&dyn Fn(&mut State))) {
+    if state.lock().unwrap().game {
+        return;
+    }
+    let installs = statsapi::find_installs();
+    let off: Vec<PathBuf> =
+        installs.iter().map(|i| i.ini()).filter(|ini| statsapi::read(ini).is_ok_and(|s| !s.enabled())).collect();
+    let found = if installs.is_empty() {
+        StatsApi::Unknown
+    } else if off.is_empty() {
+        StatsApi::On
+    } else {
+        StatsApi::Off(off)
+    };
+    let current = state.lock().unwrap().stats_api.clone();
+    let next = match (&current, &found) {
+        (StatsApi::Enabling, _) | (StatsApi::JustEnabled, StatsApi::On) | (StatsApi::Failed(_), StatsApi::Off(_)) => current.clone(),
+        _ => found,
+    };
+    if next != current {
+        if let StatsApi::Off(inis) = &next {
+            info!("the Stats API is off in {}", inis.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
+        }
+        update(&|s| s.stats_api = next.clone());
+    }
+}
+
+/// Turns the API on in each file, as administrator where the folder needs it.
+fn enable_stats_api(inis: &[PathBuf]) -> std::result::Result<(), String> {
+    for ini in inis {
+        match statsapi::enable(ini) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                info!("{} needs administrator rights; asking", ini.display());
+                match platform::enable_stats_api_elevated(ini) {
+                    Ok(0) => {}
+                    Ok(code) => return Err(format!("Couldn't change the game's settings (code {code})")),
+                    // ERROR_CANCELLED: "No" on the Windows prompt.
+                    Err(e) if e.raw_os_error() == Some(1223) => return Err("Windows asked for permission and it was declined".into()),
+                    Err(e) => return Err(format!("Couldn't ask for permission: {e}")),
+                }
+            }
+            Err(e) => return Err(format!("Couldn't change {}: {e}", ini.display())),
+        }
+        if !statsapi::read(ini).is_ok_and(|s| s.enabled()) {
+            return Err(format!("{} still has the Stats API off", ini.display()));
+        }
+        info!("turned on the Stats API in {}", ini.display());
+    }
+    Ok(())
 }
 
 /// Fetches the account's name and in-game IDs (used to recognise you).

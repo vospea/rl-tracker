@@ -25,6 +25,21 @@ use rl_tracker::config;
 const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
 
 fn main() {
+    // Run as administrator by the app itself, only to change the game's setting file.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == platform::ENABLE_STATS_API_FLAG) {
+        let code = match args.get(i + 1).map(Path::new) {
+            Some(ini) if ini.file_name().is_some_and(|n| n.eq_ignore_ascii_case("DefaultStatsAPI.ini")) => {
+                match rl_tracker::statsapi::enable(ini) {
+                    Ok(()) => 0,
+                    Err(_) => 2,
+                }
+            }
+            _ => 3,
+        };
+        std::process::exit(code);
+    }
+
     let dir = config::data_dir();
     let _ = fs::create_dir_all(&dir);
     init_logging(&dir);

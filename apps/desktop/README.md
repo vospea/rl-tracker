@@ -66,6 +66,17 @@ From the repo root, `npm run client -- link` and `npm run client` do the same.
 `link` takes `--server <url>` (default `http://localhost:3000`, or
 `RL_TRACKER_SERVER`) and `--name <device name>` (default: the PC's name).
 
+**Stats API switch (app only):** a fresh Rocket League install has the Stats
+API off (`PacketSendRate=0` in `TAGame\Config\DefaultStatsAPI.ini`). The app
+finds the game (Steam libraries, and the Epic launcher's list) and, while the
+API is off, shows *Turn on Stats API*. That sets `PacketSendRate=30` (and
+`Port=49123` if it is 0), keeping the rest of the file. Where the game folder
+isn't writable (Epic's default under Program Files) Windows asks for
+permission and the app reruns itself as administrator with
+`--enable-stats-api <ini>` for just that change. The game reads the file at
+start, so restart it afterwards. `RL_TRACKER_GAME_DIR` points the check at one
+game folder instead (for testing).
+
 **Screenshots (app only):** a finished match waits 30 s before it uploads
 (*Upload after* in the window). Press the screenshot key (default F8, works
 while the game has focus) on the post-match/MMR screen to capture the Rocket
@@ -127,6 +138,7 @@ RL_STATS_PORT=49200 npm run client
 - `src/decoder.rs`: splits the TCP stream into JSON messages
 - `src/protocol.rs`: Stats API message types
 - `src/tracker.rs`: match state machine
+- `src/statsapi.rs`: finds Rocket League and turns its Stats API on
 - `src/summary.rs`: the finished-match record (upload format, `schemaVersion` 1)
 - `src/config.rs`: data folder and `config.json`
 - `src/api.rs`: website API (linking, `/api/me`, uploads)
