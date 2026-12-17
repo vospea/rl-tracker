@@ -10,7 +10,7 @@ use anyhow::Result;
 use tokio::sync::{mpsc, watch, Notify};
 use tracing::{info, warn};
 
-use rl_tracker::api::{Api, Granted};
+use rl_tracker::api::{Api, Granted, LastMatch, SessionInfo};
 use rl_tracker::config::Config;
 use rl_tracker::engine::{self, Event, Listener, Output, Uploader};
 use rl_tracker::queue::Queue;
@@ -69,6 +69,9 @@ pub struct State {
     pub linked: bool,
     pub game: bool,
     pub user: Option<String>,
+    /// From the website: the current session and the last recorded match.
+    pub session: Option<SessionInfo>,
+    pub last_result: Option<LastMatch>,
     pub unauthorized: bool,
     /// The code waiting for approval in the browser, and the page to approve it on.
     pub linking: Option<String>,
@@ -117,6 +120,8 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
     });
     let queue = Queue::new(&dir);
     let wake = Arc::new(Notify::new());
+    // Fetches the session again right after an upload, instead of on the next tick.
+    let me_now = Arc::new(Notify::new());
     let update = {
         let state = state.clone();
         let poke = poke.clone();
@@ -136,6 +141,7 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
 
     let listener: Listener = {
         let update = update.clone();
+        let me_now = me_now.clone();
         Arc::new(move |ev: Event| match ev {
             Event::GameConnected => update(&|s| {
                 s.game = true;
@@ -175,6 +181,9 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                         };
                         overlay::show("RL Tracker · Match uploaded", &text, tone);
                     }
+                }
+                if status != "duplicate" {
+                    me_now.notify_one();
                 }
                 update(&|s| {
                     s.queued = queued;
@@ -264,7 +273,15 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
                     save(&cfg, &dir);
                     let _ = identity_tx.send(Identity::default());
                     let server = cfg.server().to_string();
-                    update(&|s| { s.user = None; s.linked = false; s.unauthorized = false; s.problem = None; s.server = server.clone(); });
+                    update(&|s| {
+                        s.user = None;
+                        s.session = None;
+                        s.last_result = None;
+                        s.linked = false;
+                        s.unauthorized = false;
+                        s.problem = None;
+                        s.server = server.clone();
+                    });
                     info!("unlinked");
                 }
                 Cmd::Screenshot => {
@@ -404,14 +421,9 @@ pub async fn run(dir: PathBuf, state: Shared, mut cmds: mpsc::UnboundedReceiver<
             },
             _ = me_timer.tick() => {
                 check_stats_api(&state, &update);
-                if cfg.token.is_some() {
-                    let before = (cfg.user_name.clone(), cfg.me_ids.clone());
-                    refresh_me(&mut cfg, &identity_tx, &update).await;
-                    if (cfg.user_name.clone(), cfg.me_ids.clone()) != before {
-                        save(&cfg, &dir);
-                    }
-                }
+                refresh_and_save(&mut cfg, &dir, &identity_tx, &update).await;
             },
+            _ = me_now.notified() => refresh_and_save(&mut cfg, &dir, &identity_tx, &update).await,
         }
     }
 }
@@ -471,6 +483,22 @@ fn enable_stats_api(inis: &[PathBuf]) -> std::result::Result<(), String> {
 }
 
 /// Fetches the account's name and in-game IDs (used to recognise you).
+async fn refresh_and_save(
+    cfg: &mut Config,
+    dir: &Path,
+    identity: &watch::Sender<Identity>,
+    update: &impl Fn(&dyn Fn(&mut State)),
+) {
+    if cfg.token.is_none() {
+        return;
+    }
+    let before = (cfg.user_name.clone(), cfg.me_ids.clone());
+    refresh_me(cfg, identity, update).await;
+    if (cfg.user_name.clone(), cfg.me_ids.clone()) != before {
+        save(cfg, dir);
+    }
+}
+
 async fn refresh_me(cfg: &mut Config, identity: &watch::Sender<Identity>, update: &impl Fn(&dyn Fn(&mut State))) {
     let (Some(token), Ok(api)) = (cfg.token.clone(), Api::new(cfg.server())) else { return };
     match api.me(&token).await {
@@ -486,8 +514,11 @@ async fn refresh_me(cfg: &mut Config, identity: &watch::Sender<Identity>, update
                 changed
             });
             let name = me.user.name;
+            let (session, last) = (me.session, me.last_match);
             update(&|s| {
                 s.user = Some(name.clone());
+                s.session = session.clone();
+                s.last_result = last.clone();
                 s.unauthorized = false;
             });
         }

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
+use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
@@ -61,6 +62,56 @@ pub enum Poll {
 pub struct Me {
     pub user: NamedUser,
     pub player_accounts: Vec<PlayerAccount>,
+    /// Missing on servers older than the session panel.
+    #[serde(default)]
+    pub session: Option<SessionInfo>,
+    #[serde(default)]
+    pub last_match: Option<LastMatch>,
+}
+
+/// The current (or most recent) session, split the same way as on the dashboard.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    pub active: bool,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: DateTime<Utc>,
+    pub games: u32,
+    pub wins: u32,
+    pub losses: u32,
+    pub net: i32,
+    pub streak: Option<Streak>,
+    pub mmr_change: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Streak {
+    /// "W" or "L".
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub count: u32,
+}
+
+impl Streak {
+    pub fn is_win(&self) -> bool {
+        self.kind == "W"
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastMatch {
+    pub won: Option<bool>,
+    #[serde(default)]
+    pub abandoned: bool,
+    pub playlist: String,
+    pub my_score: u32,
+    pub their_score: u32,
+    #[serde(default)]
+    pub overtime: bool,
+    pub mmr: Option<i32>,
+    pub mmr_change: Option<i32>,
+    pub ended_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,5 +242,33 @@ impl Api {
             s if s.is_client_error() => UploadError::Rejected(format!("{s}: {}", body.describe())),
             s => UploadError::Retry(format!("{s}: {}", body.describe())),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_me_with_and_without_session() {
+        let old: Me = serde_json::from_str(r#"{"user":{"name":"A"},"playerAccounts":[]}"#).unwrap();
+        assert!(old.session.is_none() && old.last_match.is_none());
+
+        let new: Me = serde_json::from_str(
+            r#"{"user":{"name":"A"},"device":{"id":"d","name":"PC"},"playerAccounts":[],
+            "session":{"active":true,"startedAt":"2026-12-17T18:00:00.000Z","endedAt":"2026-12-17T19:00:00.000Z",
+              "games":5,"wins":3,"losses":2,"net":1,"streak":{"type":"W","count":2},"mmrChange":-4},
+            "lastMatch":{"won":true,"abandoned":false,"playlist":"Doubles","myScore":3,"theirScore":1,
+              "overtime":false,"mmr":1067,"mmrChange":9,"endedAt":"2026-12-17T19:00:00.000Z"}}"#,
+        )
+        .unwrap();
+        let s = new.session.unwrap();
+        assert_eq!((s.wins, s.losses, s.net, s.mmr_change), (3, 2, 1, Some(-4)));
+        assert!(s.streak.unwrap().is_win());
+        assert_eq!(new.last_match.unwrap().playlist, "Doubles");
+
+        let empty: Me =
+            serde_json::from_str(r#"{"user":{"name":"A"},"playerAccounts":[],"session":null,"lastMatch":null}"#).unwrap();
+        assert!(empty.session.is_none());
     }
 }

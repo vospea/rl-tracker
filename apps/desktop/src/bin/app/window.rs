@@ -16,6 +16,8 @@ use tracing::{info, warn};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+use chrono::{DateTime, Utc};
+use rl_tracker::api::LastMatch;
 use rl_tracker::config::{self, Config};
 use rl_tracker::icon::{self, Badge};
 
@@ -24,7 +26,12 @@ use crate::platform::{self, WINDOW_TITLE};
 use crate::update;
 use crate::worker::{self, Cmd, Poke, Shared, State, StatsApi, UpdateStatus};
 
-const BLUE: Color32 = Color32::from_rgb(0x33, 0x8c, 0xed);
+/// The brand teal, as on the website.
+const ACCENT: Color32 = Color32::from_rgb(0x39, 0xc5, 0xbb);
+/// Darker teal behind selected items, so white text on it stays readable.
+const ACCENT_DEEP: Color32 = Color32::from_rgb(0x1f, 0x9a, 0x92);
+/// Text on an ACCENT fill.
+const ON_ACCENT: Color32 = Color32::from_rgb(0x0a, 0x0a, 0x0b);
 const GREEN: Color32 = Color32::from_rgb(0x0a, 0xac, 0x23);
 const AMBER: Color32 = Color32::from_rgb(0xf0, 0xa0, 0x20);
 const RED: Color32 = Color32::from_rgb(0xdc, 0x3c, 0x3d);
@@ -279,7 +286,9 @@ impl eframe::App for App {
             self.top_bar(ui, &s);
             self.update_banner(ui, &s);
             self.account_card(ui, &s);
-            self.server_card(ui, &s);
+            if s.linked && !s.unauthorized && s.linking.is_none() {
+                session_card(ui, &s);
+            }
             self.game_card(ui, &s);
             if self.show_settings {
                 self.settings_card(ui, &s);
@@ -370,8 +379,8 @@ impl App {
                 });
         }
         let (text, color, button) = match &s.update {
-            UpdateStatus::Available(v) => (format!("Version {v} is available"), BLUE, Some("Update and restart")),
-            UpdateStatus::Installing(v) => (format!("Updating to {v}…"), BLUE, None),
+            UpdateStatus::Available(v) => (format!("Version {v} is available"), ACCENT, Some("Update and restart")),
+            UpdateStatus::Installing(v) => (format!("Updating to {v}…"), ACCENT, None),
             UpdateStatus::Failed(msg) => (msg.clone(), AMBER, None),
             _ => return,
         };
@@ -397,7 +406,7 @@ impl App {
         card(ui, "ACCOUNT", |ui| {
             if let Some(code) = &s.linking {
                 ui.label("Approve this code in your browser:");
-                ui.label(RichText::new(code).monospace().size(28.0).strong().color(BLUE));
+                ui.label(RichText::new(code).monospace().size(28.0).strong().color(ACCENT));
                 ui.horizontal(|ui| {
                     if let Some(url) = &s.link_url {
                         if ui.button("Open browser again").clicked() {
@@ -429,8 +438,10 @@ impl App {
         });
     }
 
-    fn server_card(&mut self, ui: &mut egui::Ui, s: &State) {
-        card(ui, "SERVER", |ui| {
+    /// Part of the settings: which website matches go to (rarely changed).
+    fn server_section(&mut self, ui: &mut egui::Ui, s: &State) {
+        ui.label(RichText::new("Server").strong());
+        {
             let can_change = !s.linked && s.linking.is_none();
             if !can_change {
                 ui.label(RichText::new(host_label(&s.server)).monospace());
@@ -475,7 +486,7 @@ impl App {
                     self.send(Cmd::SetServer(Some(LOCAL_SERVER.into())));
                 }
             });
-        });
+        }
     }
 
     fn game_card(&self, ui: &mut egui::Ui, s: &State) {
@@ -516,7 +527,7 @@ impl App {
                 }
             }
             StatsApi::Enabling => {
-                ui.label(RichText::new("Turning on the Stats API…").color(BLUE));
+                ui.label(RichText::new("Turning on the Stats API…").color(ACCENT));
             }
             StatsApi::JustEnabled => {
                 ui.label(RichText::new("Stats API turned on. Restart Rocket League if it's open.").color(GREEN));
@@ -541,13 +552,13 @@ impl App {
             if let Some((true, msg)) = &s.shot_message {
                 line = format!("{msg} · uploading in {left}s");
             }
-            return (BLUE, line);
+            return (ACCENT, line);
         }
         match (&s.problem, s.queued) {
             (Some(p), _) => (AMBER, p.clone()),
             (None, 0) => (ui_weak(), "All matches uploaded".into()),
-            (None, n) if !s.linked || s.unauthorized => (AMBER, format!("{n} match(es) waiting: link to upload")),
-            (None, n) => (Color32::GRAY, format!("{n} match(es) waiting to upload")),
+            (None, n) if !s.linked || s.unauthorized => (AMBER, format!("{} waiting: link to upload", match_count(n))),
+            (None, n) => (Color32::GRAY, format!("{} waiting to upload", match_count(n))),
         }
     }
 
@@ -587,6 +598,9 @@ impl App {
             if let Some(err) = &self.hotkey_error {
                 ui.label(RichText::new(err).color(RED).small());
             }
+            ui.separator();
+            self.server_section(ui, s);
+            ui.separator();
             ui.label(
                 RichText::new("Closing this window keeps RL Tracker running in the tray. To stop it, use Quit in the menu (top right) or the tray icon.")
                     .weak()
@@ -599,14 +613,139 @@ impl App {
 // ---------------------------------------------------------------- helpers
 
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    card_with_note(ui, title, None, add);
+}
+
+/// A card with a small note at the right of its title.
+fn card_with_note(ui: &mut egui::Ui, title: &str, note: Option<&str>, add: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::group(ui.style())
         .inner_margin(Margin::same(12))
         .corner_radius(CornerRadius::same(8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).small().strong().weak());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).small().strong().weak());
+                if let Some(note) = note {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(note).small().weak());
+                    });
+                }
+            });
             add(ui);
         });
+}
+
+/// The session so far, as on the dashboard, and the last match.
+fn session_card(ui: &mut egui::Ui, s: &State) {
+    if s.session.is_none() && s.last_result.is_none() {
+        return;
+    }
+    let now = Utc::now();
+    let (title, note) = match &s.session {
+        Some(x) if x.active => ("THIS SESSION", Some(format!("started {}", ago(now, x.started_at)))),
+        Some(x) => ("LAST SESSION", Some(format!("ended {}", ago(now, x.ended_at)))),
+        None => ("THIS SESSION", None),
+    };
+    card_with_note(ui, title, note.as_deref(), |ui| {
+        match &s.session {
+            Some(x) => {
+                let streak = match &x.streak {
+                    Some(st) => (format!("{}{}", if st.is_win() { "W" } else { "L" }, st.count), if st.is_win() { GREEN } else { RED }),
+                    None => ("–".into(), ui_weak()),
+                };
+                let mmr = match x.mmr_change {
+                    Some(c) => (signed(c), tone(c)),
+                    None => ("–".into(), ui_weak()),
+                };
+                ui.columns(4, |cols| {
+                    stat(&mut cols[0], "Record", format!("{}–{}", x.wins, x.losses), text_color());
+                    stat(&mut cols[1], "Streak", streak.0, streak.1);
+                    stat(&mut cols[2], "Net", signed(x.net), tone(x.net));
+                    stat(&mut cols[3], "MMR", mmr.0, mmr.1);
+                });
+            }
+            None => {
+                ui.label(RichText::new("New session: no games yet").weak());
+            }
+        }
+        if let Some(m) = &s.last_result {
+            last_match_line(ui, m, now);
+        }
+    });
+}
+
+fn text_color() -> Color32 {
+    Color32::from_gray(230)
+}
+
+/// A number with its label underneath.
+fn stat(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
+    ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.label(RichText::new(value).size(20.0).strong().color(color));
+        ui.label(RichText::new(label).small().weak());
+    });
+}
+
+/// "Last: Win 3–1 OT · Doubles · 1067 (+9) · 4 min ago".
+fn last_match_line(ui: &mut egui::Ui, m: &LastMatch, now: DateTime<Utc>) {
+    let (result, color) = match (m.won, m.abandoned) {
+        (_, true) => ("Left", AMBER),
+        (Some(true), _) => ("Win", GREEN),
+        (Some(false), _) => ("Loss", RED),
+        (None, _) => ("Match", ui_weak()),
+    };
+    let mut rest = format!(" {}–{}{} · {}", m.my_score, m.their_score, if m.overtime { " OT" } else { "" }, m.playlist);
+    if let Some(mmr) = m.mmr {
+        rest.push_str(&format!(" · {mmr}"));
+        if let Some(c) = m.mmr_change {
+            rest.push_str(&format!(" ({})", signed(c)));
+        }
+    }
+    rest.push_str(&format!(" · {}", ago(now, m.ended_at)));
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(RichText::new("Last: ").weak());
+        ui.label(RichText::new(result).color(color).strong());
+        ui.label(RichText::new(rest).weak());
+    });
+}
+
+/// "+3", "−2" (a real minus sign) or "0".
+fn signed(n: i32) -> String {
+    match n {
+        0 => "0".into(),
+        n if n > 0 => format!("+{n}"),
+        n => format!("−{}", n.unsigned_abs()),
+    }
+}
+
+fn tone(n: i32) -> Color32 {
+    match n {
+        0 => text_color(),
+        n if n > 0 => GREEN,
+        _ => RED,
+    }
+}
+
+/// "just now", "4 min ago", "2 h ago", "3 days ago".
+fn ago(now: DateTime<Utc>, then: DateTime<Utc>) -> String {
+    let mins = (now - then).num_minutes().max(0);
+    match mins {
+        0 => "just now".into(),
+        1..=59 => format!("{mins} min ago"),
+        60..=1439 => format!("{} h ago", mins / 60),
+        _ => match mins / 1440 {
+            1 => "yesterday".into(),
+            d => format!("{d} days ago"),
+        },
+    }
+}
+
+/// "1 match", "3 matches".
+fn match_count(n: usize) -> String {
+    if n == 1 { "1 match".into() } else { format!("{n} matches") }
 }
 
 fn hold_label(secs: u64) -> String {
@@ -640,16 +779,17 @@ fn dot(ui: &mut egui::Ui, color: Color32) {
 
 fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text).strong().color(Color32::WHITE))
-            .fill(BLUE)
+        egui::Button::new(RichText::new(text).strong().color(ON_ACCENT))
+            .fill(ACCENT)
             .min_size(egui::vec2(ui.available_width(), 32.0)),
     )
 }
 
 fn style(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
-    visuals.selection.bg_fill = BLUE;
-    visuals.hyperlink_color = BLUE;
+    visuals.selection.bg_fill = ACCENT_DEEP;
+    visuals.selection.stroke.color = Color32::WHITE;
+    visuals.hyperlink_color = ACCENT;
     ctx.set_visuals(visuals);
 }
 
@@ -714,5 +854,20 @@ mod tests {
         assert_eq!(normalize_server("not a url"), None);
         assert_eq!(normalize_server("ftp://x.nl"), None);
         assert_eq!(normalize_server("intranet"), None);
+    }
+
+    #[test]
+    fn wording() {
+        assert_eq!(match_count(1), "1 match");
+        assert_eq!(match_count(3), "3 matches");
+        assert_eq!(signed(4), "+4");
+        assert_eq!(signed(-2), "−2");
+        assert_eq!(signed(0), "0");
+        let now = Utc::now();
+        assert_eq!(ago(now, now), "just now");
+        assert_eq!(ago(now, now - chrono::Duration::minutes(4)), "4 min ago");
+        assert_eq!(ago(now, now - chrono::Duration::minutes(125)), "2 h ago");
+        assert_eq!(ago(now, now - chrono::Duration::hours(30)), "yesterday");
+        assert_eq!(ago(now, now - chrono::Duration::days(3)), "3 days ago");
     }
 }
