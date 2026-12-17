@@ -682,28 +682,34 @@ fn stat(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
     });
 }
 
-/// "Last: Win 3–1 OT · Doubles · 1067 (+9) · 4 min ago".
+/// The last match as a row under the stats: [W] 3–1 OT  Doubles  +9 … last match · 4 min ago.
 fn last_match_line(ui: &mut egui::Ui, m: &LastMatch, now: DateTime<Utc>) {
-    let (result, color) = match (m.won, m.abandoned) {
+    let (letter, color) = match (m.won, m.abandoned) {
         (_, true) => ("Left", AMBER),
-        (Some(true), _) => ("Win", GREEN),
-        (Some(false), _) => ("Loss", RED),
-        (None, _) => ("Match", ui_weak()),
+        (Some(true), _) => ("W", GREEN),
+        (Some(false), _) => ("L", RED),
+        (None, _) => ("–", ui_weak()),
     };
-    let mut rest = format!(" {}–{}{} · {}", m.my_score, m.their_score, if m.overtime { " OT" } else { "" }, m.playlist);
-    if let Some(mmr) = m.mmr {
-        rest.push_str(&format!(" · {mmr}"));
-        if let Some(c) = m.mmr_change {
-            rest.push_str(&format!(" ({})", signed(c)));
-        }
-    }
-    rest.push_str(&format!(" · {}", ago(now, m.ended_at)));
     ui.add_space(2.0);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        ui.label(RichText::new("Last: ").weak());
-        ui.label(RichText::new(result).color(color).strong());
-        ui.label(RichText::new(rest).weak());
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        egui::Frame::new()
+            .fill(color.gamma_multiply(0.18))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::symmetric(6, 1))
+            .show(ui, |ui| {
+                ui.label(RichText::new(letter).strong().color(color));
+            });
+        let score = format!("{}–{}{}", m.my_score, m.their_score, if m.overtime { " OT" } else { "" });
+        ui.label(RichText::new(score).strong().color(text_color()));
+        ui.label(RichText::new(&m.playlist).weak());
+        if let Some(c) = m.mmr_change {
+            ui.label(RichText::new(signed(c)).color(tone(c)));
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(format!("last match · {}", ago(now, m.ended_at))).small().weak());
+        });
     });
 }
 
