@@ -489,14 +489,9 @@ impl App {
         }
     }
 
+    /// Upload status and the Stats API fix. Whether the game is connected shows in the top bar.
     fn game_card(&self, ui: &mut egui::Ui, s: &State) {
-        card(ui, "ROCKET LEAGUE", |ui| {
-            ui.horizontal(|ui| {
-                let (color, text) =
-                    if s.game { (GREEN, "Connected") } else { (Color32::GRAY, "Waiting for Rocket League") };
-                dot(ui, color);
-                ui.label(text);
-            });
+        card(ui, "MATCHES", |ui| {
             self.stats_api(ui, s);
             let (color, line) = self.upload_status(s);
             ui.label(RichText::new(line).color(color));
