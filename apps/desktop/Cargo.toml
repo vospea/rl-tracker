@@ -1,6 +1,6 @@
 [package]
 name = "rl-tracker-client"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Native client that reads Rocket League's Stats API and tracks match results"
 publish = false
