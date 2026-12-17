@@ -54,12 +54,12 @@ function SiteFooter() {
         <FooterColumn title="About">
           <Link href="/privacy">Privacy policy</Link>
           <a href={`mailto:${EMAIL}`}>Contact</a>
-          <span className="text-muted-foreground/70">Made by Lex Wuestenenk</span>
+          <span className="text-muted-foreground/70">Made by Lex Wuestenenk (vospea)</span>
         </FooterColumn>
       </div>
       <div className="border-t border-white/[0.06]">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-5 text-xs text-muted-foreground/70 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <span>© 2026 Lex Wuestenenk · RL Tracker</span>
+          <span>© 2026 Lex Wuestenenk (vospea) · RL Tracker</span>
           <span>
             Not affiliated with or endorsed by Psyonix or Epic Games. Rocket League is a trademark of Psyonix LLC.
           </span>

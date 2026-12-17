@@ -86,7 +86,7 @@ export default function PrivacyPage() {
 
       <h2>Contact</h2>
       <p>
-        RL Tracker is run by Lex Wuestenenk.{" "}
+        RL Tracker is run by Lex Wuestenenk, who publishes it as vospea.{" "}
         <a className="underline underline-offset-4" href="mailto:lex.wuestenenk@hotmail.com">
           lex.wuestenenk@hotmail.com
         </a>

@@ -586,7 +586,7 @@ function Closing() {
           <div className="grid gap-2">
             <h2 className="text-lg font-semibold">Who makes it</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              RL Tracker is a small, free project by Lex Wuestenenk, built to track games with friends. Questions or
+              RL Tracker is a small, free project by Lex Wuestenenk (vospea), built to track games with friends. Questions or
               requests about your data:{" "}
               <a
                 className="text-foreground underline decoration-brand/50 underline-offset-4 transition-colors hover:decoration-brand"
