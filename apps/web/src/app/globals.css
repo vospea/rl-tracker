@@ -183,6 +183,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  /* Same-page links (#features, #how-it-works, #download) glide instead of jumping.
+     Next turns this off during page navigations (data-scroll-behavior on <html>). */
+  html {
+    scroll-behavior: smooth;
+  }
   /* Hero: plays on load, no JavaScript needed. */
   .rise {
     animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
