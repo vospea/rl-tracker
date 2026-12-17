@@ -37,7 +37,7 @@ import {
   WINS,
 } from "@/components/landing/mock";
 import { RevealOnScroll } from "@/components/landing/reveal-on-scroll";
-import { DOWNLOAD_URL } from "@/components/landing/site-header";
+import { DOWNLOAD_URL } from "@/lib/downloads";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {

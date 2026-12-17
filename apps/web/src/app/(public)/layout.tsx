@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Barlow_Condensed } from "next/font/google";
 import { Logo } from "@/components/logo";
-import { DOWNLOAD_URL, RELEASES_URL, SiteHeader } from "@/components/landing/site-header";
+import { SiteHeader } from "@/components/landing/site-header";
+import { DOWNLOAD_URL, RELEASES_URL } from "@/lib/downloads";
 
 /** Condensed, sporty display face for headings on the public pages. */
 const barlow = Barlow_Condensed({

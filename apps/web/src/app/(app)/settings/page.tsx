@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { DOWNLOAD_URL } from "@/lib/downloads";
 import { LinkDiscordButton, UnlinkButton } from "@/components/connected-accounts";
 import { DiscordIcon, SteamIcon } from "@/components/login-form";
 import { DeleteAccountForm, RemovePlayerAccountButton, RevokeDeviceButton, SessionGapForm } from "@/components/settings-forms";
@@ -29,7 +30,6 @@ export default function SettingsPage(props: PageProps<"/settings">) {
   );
 }
 
-const code = "rounded bg-muted px-1.5 py-0.5 font-mono text-xs";
 
 const STEAM_LINK_URL = `/api/auth/steam/sign-in?link=1&callbackURL=${encodeURIComponent("/settings")}`;
 
@@ -143,26 +143,32 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
           )}
 
           <ol className="grid list-decimal gap-3 pl-5">
+            <li>Download RL Tracker for Windows and run it. It keeps running in the tray.</li>
             <li>
-              Turn on the game&apos;s Stats API (once): close Rocket League, open{" "}
-              <code className={code}>TAGame\Config\DefaultStatsAPI.ini</code> in the install folder and set{" "}
-              <code className={code}>PacketSendRate</code> above 0 (30 is plenty). Keep <code className={code}>Port=49123</code>.
-            </li>
-            <li>
-              Run <code className={code}>rl-tracker link</code> on your PC. It shows a code and opens this site.
-            </li>
-            <li>
-              Approve the code on the{" "}
+              Click <strong className="font-medium">Link account</strong> in the app and approve the code that opens in
+              your browser. Didn&apos;t open? Enter the code on the{" "}
               <Link href="/link" className="underline underline-offset-4">
                 link page
               </Link>
-              . Then run <code className={code}>rl-tracker</code>: every online match you finish is uploaded, and
-              queued until the site is reachable.
+              .
+            </li>
+            <li>
+              If the app says the Stats API is off, click <strong className="font-medium">Turn on Stats API</strong>{" "}
+              and restart Rocket League.
             </li>
           </ol>
-          <Button asChild variant="outline" className="justify-self-start">
-            <Link href="/link">Enter a code</Link>
-          </Button>
+          <p className="text-muted-foreground">
+            From then on every online match you finish is uploaded. Matches wait in the app while the site can&apos;t be
+            reached.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild>
+              <a href={DOWNLOAD_URL}>Download for Windows</a>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/link">Enter a code</Link>
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

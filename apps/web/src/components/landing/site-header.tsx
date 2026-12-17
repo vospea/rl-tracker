@@ -6,9 +6,6 @@ import { ArrowRightIcon } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { cn } from "@/lib/utils";
 
-export const RELEASES_URL = "https://github.com/vospea/rl-tracker/releases/latest";
-/** The newest tray app itself: GitHub redirects this to the file in the latest release (the workflow always names it rl-tracker-app.exe). */
-export const DOWNLOAD_URL = `${RELEASES_URL}/download/rl-tracker-app.exe`;
 
 const NAV = [
   { href: "/#features", label: "Features" },
