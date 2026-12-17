@@ -21,6 +21,16 @@ mod imp {
 
     use super::{BACKGROUND_FLAG, WINDOW_TITLE};
 
+    /// Whether a point (a window's saved top-left corner, nudged into its title
+    /// bar) is on a connected monitor, so a remembered spot isn't off-screen.
+    pub fn on_screen(x: f32, y: f32) -> bool {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
+        let pt = POINT { x: x as i32 + 40, y: y as i32 + 10 };
+        // SAFETY: plain value in, monitor handle (or null) out.
+        !unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONULL) }.is_null()
+    }
+
     const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     const RUN_NAME: &str = "RL Tracker";
 
@@ -69,6 +79,29 @@ mod imp {
                 ShowWindow(hwnd, SW_SHOW);
                 ShowWindow(hwnd, SW_RESTORE);
                 SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    /// Whether this process's own window is showing (not hidden in the tray);
+    /// None when it can't be found.
+    pub fn own_window_visible() -> Option<bool> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId, IsWindowVisible};
+        let title = wide(WINDOW_TITLE);
+        let me = std::process::id();
+        // SAFETY: walks top-level windows by title; only reads their process id and visibility.
+        unsafe {
+            let mut hwnd = std::ptr::null_mut();
+            loop {
+                hwnd = FindWindowExW(std::ptr::null_mut(), hwnd, std::ptr::null(), title.as_ptr());
+                if hwnd.is_null() {
+                    return None;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, &mut pid);
+                if pid == me {
+                    return Some(IsWindowVisible(hwnd) != 0);
+                }
             }
         }
     }
@@ -132,10 +165,16 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    pub fn on_screen(_x: f32, _y: f32) -> bool {
+        true
+    }
     pub fn single_instance() -> bool {
         true
     }
     pub fn show_existing() {}
+    pub fn own_window_visible() -> Option<bool> {
+        None
+    }
     pub fn autostart_enabled() -> bool {
         false
     }

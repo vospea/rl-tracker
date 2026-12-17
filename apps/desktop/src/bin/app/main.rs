@@ -8,6 +8,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod overlay;
+mod placement;
 mod platform;
 mod update;
 mod window;
@@ -72,7 +73,10 @@ fn main() {
         if updated { " (just updated)" } else { "" },
     );
 
-    if let Err(e) = window::run(dir, !background) {
+    // Reopen where the window was; after an update, only show it if it was open.
+    let saved = placement::load(&dir);
+    let visible = if updated { saved.map_or(true, |p| p.visible) } else { !background };
+    if let Err(e) = window::run(dir, visible, saved) {
         error!("the window failed: {e}");
     }
     info!("quit");

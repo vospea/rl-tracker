@@ -19,6 +19,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 use rl_tracker::config::{self, Config};
 use rl_tracker::icon::{self, Badge};
 
+use crate::placement::{self, Placement};
 use crate::platform::{self, WINDOW_TITLE};
 use crate::update;
 use crate::worker::{self, Cmd, Poke, Shared, State, StatsApi, UpdateStatus};
@@ -32,19 +33,20 @@ const WIDTH: f32 = 380.0;
 const SCREENSHOT_KEYS: [&str; 8] = ["off", "F5", "F6", "F7", "F8", "F9", "F10", "F11"];
 const HOLD_CHOICES: [u64; 7] = [0, 15, 30, 45, 60, 90, 120];
 
-pub fn run(dir: PathBuf, visible: bool) -> eframe::Result {
+pub fn run(dir: PathBuf, visible: bool, saved: Option<Placement>) -> eframe::Result {
     let size = 64;
     let icon = IconData { rgba: icon::rgba(size, Badge::None), width: size, height: size };
-    let options = eframe::NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title(WINDOW_TITLE)
-            .with_inner_size([WIDTH, 460.0])
-            .with_resizable(false)
-            .with_maximize_button(false)
-            .with_visible(visible)
-            .with_icon(Arc::new(icon)),
-        ..Default::default()
-    };
+    let mut viewport = ViewportBuilder::default()
+        .with_title(WINDOW_TITLE)
+        .with_inner_size([WIDTH, 460.0])
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_visible(visible)
+        .with_icon(Arc::new(icon));
+    if let Some(p) = saved {
+        viewport = viewport.with_position([p.x, p.y]);
+    }
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     eframe::run_native(
         WINDOW_TITLE,
         options,
@@ -77,6 +79,10 @@ struct App {
     show_settings: bool,
     /// Started by an update: say so until dismissed.
     just_updated: bool,
+    /// Data folder, for remembering where the window was.
+    dir: PathBuf,
+    /// The window frame's last known top-left corner.
+    last_pos: Option<egui::Pos2>,
 }
 
 impl App {
@@ -84,6 +90,7 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         style(&ctx);
 
+        let data_dir = dir.clone();
         // Background work on its own thread; it repaints the window when something changes.
         let state: Shared = Arc::new(Mutex::new(State::default()));
         let (cmds, cmd_rx) = mpsc::unbounded_channel();
@@ -166,6 +173,8 @@ impl App {
             hotkey_error: None,
             show_settings: false,
             just_updated: std::env::args().any(|a| a == update::UPDATED_FLAG),
+            dir: data_dir,
+            last_pos: None,
         };
         app.register_hotkey(&screenshot_key);
         // The error is shown in the settings.
@@ -219,18 +228,32 @@ impl App {
     }
 }
 
+impl App {
+    /// Saves where the window is, so the next start (or the updated version) opens there.
+    fn remember_placement(&self, visible: bool) {
+        if let Some(pos) = self.last_pos {
+            placement::save(&self.dir, Placement { x: pos.x, y: pos.y, visible });
+        }
+    }
+}
+
 impl eframe::App for App {
     /// Runs even while the window is hidden (when something calls request_repaint).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
+            self.last_pos = Some(r.min);
+        }
         if self.state.lock().unwrap().restart {
             self.signals.quit.store(true, Ordering::SeqCst);
         }
         let quitting = self.signals.quit.load(Ordering::SeqCst);
         if quitting {
             info!("quitting");
+            self.remember_placement(platform::own_window_visible().unwrap_or(false));
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|i| i.viewport().close_requested()) {
             // The window's X hides it; the app keeps tracking in the tray.
+            self.remember_placement(false);
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         }
