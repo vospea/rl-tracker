@@ -52,7 +52,7 @@ async function PlaylistDetail({ params, searchParams }: PageProps<"/playlists/[p
     <div className="grid gap-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="grid gap-1">
-          <Link href="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+          <Link href="/dashboard" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <ArrowLeftIcon className="size-3.5" /> Dashboard
           </Link>
           <h1 className="text-2xl font-semibold tracking-tight">

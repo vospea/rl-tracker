@@ -19,7 +19,7 @@ import { requireUser } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
 import { currentSession, groupByPlaylist, netSeries, splitSessions, summarize } from "@/lib/stats";
 
-export default function DashboardPage({ searchParams }: PageProps<"/">) {
+export default function DashboardPage({ searchParams }: PageProps<"/dashboard">) {
   return (
     <Suspense fallback={<DashboardSkeleton />}>
       <Dashboard searchParams={searchParams} />
@@ -27,8 +27,8 @@ export default function DashboardPage({ searchParams }: PageProps<"/">) {
   );
 }
 
-async function Dashboard({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
-  const user = await requireUser("/");
+async function Dashboard({ searchParams }: { searchParams: PageProps<"/dashboard">["searchParams"] }) {
+  const user = await requireUser("/dashboard");
   const queue = parseQueueFilter((await searchParams).queue);
   const [settings, allMatches, devices] = await Promise.all([
     getSettings(user.id),

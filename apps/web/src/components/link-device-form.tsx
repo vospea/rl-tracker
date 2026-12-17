@@ -41,7 +41,7 @@ export function LinkDeviceForm({ initialCode, deviceName }: { initialCode: strin
           You can close this tab. The client finishes linking within a few seconds and uploads every match from now on.
         </p>
         <Button asChild variant="outline" className="justify-self-start">
-          <Link href="/">Go to dashboard</Link>
+          <Link href="/dashboard">Go to dashboard</Link>
         </Button>
       </div>
     ) : (

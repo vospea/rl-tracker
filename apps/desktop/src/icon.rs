@@ -18,7 +18,7 @@ type Rgba = [f32; 4]; // premultiplied
 
 const TILE: [u8; 3] = [0x00, 0x00, 0x00];
 const LETTERS: [u8; 3] = [0xff, 0xff, 0xff];
-const ACCENT: [u8; 3] = [0xff, 0x8a, 0x1f];
+const ACCENT: [u8; 3] = [0x39, 0xc5, 0xbb];
 const GOOD: [u8; 3] = [0x0a, 0xac, 0x23];
 const WARN: [u8; 3] = [0xf0, 0xa0, 0x20];
 const SAMPLES: u32 = 4; // per axis, for anti-aliasing

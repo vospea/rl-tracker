@@ -1,9 +1,13 @@
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { UserAvatar } from "@/components/user-avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { MatchActions } from "@/components/match-actions";
 import { MmrChange, ResultChip } from "@/components/results";
 import { playlistLabel, QUEUES, isQueueKey } from "@/lib/playlists";
-import type { MatchRow } from "@/lib/queries";
+import type { Mate, MatchRow } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 
 function arenaName(arena: string | null) {
   if (!arena) return "—";
@@ -12,6 +16,41 @@ function arenaName(arena: string | null) {
 
 function when(d: Date) {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** Friends who were in the match: teammates first, then opponents (red ring). Hover says which. */
+function Together({ mates }: { mates: Mate[] }) {
+  const sorted = [...mates].sort((a, b) => Number(a.teammate === false) - Number(b.teammate === false));
+  return (
+    <div className="flex -space-x-1.5">
+      {sorted.map((m) => {
+        const who = m.you ? "You" : m.name;
+        const role = m.teammate === true ? "teammate" : m.teammate === false ? "opponent" : "in this match";
+        return (
+          <Tooltip key={m.id}>
+            <TooltipTrigger asChild>
+              <Link href={`/friends/${m.id}`} className="rounded-full transition-transform hover:z-10 hover:scale-110">
+                <UserAvatar
+                  name={m.name}
+                  image={m.image}
+                  className={cn(
+                    "size-6 rounded-full ring-2",
+                    m.teammate === false ? "ring-loss/80" : "ring-background",
+                  )}
+                />
+                <span className="sr-only">
+                  {who}, {role}
+                </span>
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent>
+              {who} · {role}
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </div>
+  );
 }
 
 export function MatchTable({
@@ -31,6 +70,8 @@ export function MatchTable({
     );
   }
 
+  const anyTogether = matches.some((m) => m.together.length > 0);
+
   return (
     <div className="overflow-hidden rounded-xl border">
       <Table>
@@ -39,13 +80,14 @@ export function MatchTable({
             <TableHead className="w-12">Result</TableHead>
             <TableHead>Score</TableHead>
             {showPlaylist && <TableHead>Playlist</TableHead>}
+            {anyTogether && <TableHead>With</TableHead>}
             <TableHead className="hidden md:table-cell">Arena</TableHead>
             <TableHead className="text-right">MMR</TableHead>
-            <TableHead className="text-right">G</TableHead>
-            <TableHead className="text-right">A</TableHead>
-            <TableHead className="text-right">Sv</TableHead>
-            <TableHead className="text-right">Sh</TableHead>
-            <TableHead className="hidden text-right sm:table-cell">Score</TableHead>
+            <TableHead className="text-right">Goals</TableHead>
+            <TableHead className="text-right">Assists</TableHead>
+            <TableHead className="text-right">Saves</TableHead>
+            <TableHead className="text-right">Shots</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Points</TableHead>
             <TableHead className="text-right">When</TableHead>
             {editable && <TableHead className="w-10" />}
           </TableRow>
@@ -66,7 +108,11 @@ export function MatchTable({
                 </TableCell>
                 <TableCell className="font-mono tabular-nums">
                   {m.team === null ? `${m.blueScore}–${m.orangeScore}` : `${mine}–${theirs}`}
-                  {m.overtime && <span className="ml-1.5 text-xs text-muted-foreground">OT</span>}
+                  {m.overtime && (
+                    <abbr title="Overtime" className="ml-1.5 text-xs text-muted-foreground no-underline">
+                      OT
+                    </abbr>
+                  )}
                   {m.abandoned && (
                     <Badge variant="outline" className="ml-2">
                       Left
@@ -80,6 +126,9 @@ export function MatchTable({
                       {isQueueKey(m.queue) ? QUEUES[m.queue] : m.queue}
                     </span>
                   </TableCell>
+                )}
+                {anyTogether && (
+                  <TableCell>{m.together.length > 0 && <Together mates={m.together} />}</TableCell>
                 )}
                 <TableCell className="hidden text-muted-foreground md:table-cell">{arenaName(m.arena)}</TableCell>
                 <TableCell className="text-right tabular-nums whitespace-nowrap">

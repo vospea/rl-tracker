@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Nav } from "@/components/nav";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -20,16 +19,16 @@ export const metadata: Metadata = {
   description: "Win streaks and session gains per Rocket League playlist",
 };
 
+/** Signed-in pages get the sidebar from (app)/layout; login and privacy use (public)/layout. */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} dark h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-background text-foreground">
+      <body className="min-h-full bg-background text-foreground">
         <TooltipProvider>
-          <Nav />
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">{children}</main>
+          {children}
           <Toaster theme="dark" richColors position="bottom-right" />
         </TooltipProvider>
       </body>

@@ -30,6 +30,8 @@ model User {
   playerAccounts PlayerAccount[]
   participations MatchParticipant[]
   settings       UserSettings?
+  friendRequestsSent     Friendship[] @relation("FriendshipRequester")
+  friendRequestsReceived Friendship[] @relation("FriendshipAddressee")
 
   @@map("user")
 }
@@ -221,4 +223,26 @@ model UserSettings {
   sessionGapMinutes Int       @default(30)
   sessionResetAt    DateTime?
   trackingPaused    Boolean   @default(false)
+}
+
+// ---------------------------------------------------------------------------
+// Friends
+// ---------------------------------------------------------------------------
+
+/// A friend request, and once accepted a friendship (one row per pair, either
+/// direction). Friends can see each other's stats and match history.
+/// Declining, cancelling and unfriending delete the row.
+model Friendship {
+  id          String    @id @default(cuid())
+  requesterId String
+  requester   User      @relation("FriendshipRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addresseeId String
+  addressee   User      @relation("FriendshipAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+  /// PENDING | ACCEPTED
+  status      String    @default("PENDING")
+  createdAt   DateTime  @default(now())
+  acceptedAt  DateTime?
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
 }

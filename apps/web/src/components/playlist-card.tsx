@@ -17,16 +17,21 @@ export function PlaylistCard({
   sessionNet: number | null;
   /** MMR gained this session, when screenshots were read. */
   sessionMmr?: number | null;
-  href: string;
+  /** Where the card links to; none on a friend's profile. */
+  href?: string;
 }) {
   const info = isPlaylistKey(playlist) ? PLAYLISTS[playlist] : null;
   return (
-    <Card className="relative transition-colors hover:ring-foreground/25">
+    <Card className={href ? "relative transition-colors hover:ring-foreground/25" : undefined}>
       <CardHeader>
         <CardTitle>
-          <Link href={href} className="after:absolute after:inset-0">
-            {info?.label ?? playlist}
-          </Link>
+          {href ? (
+            <Link href={href} className="after:absolute after:inset-0">
+              {info?.label ?? playlist}
+            </Link>
+          ) : (
+            (info?.label ?? playlist)
+          )}
         </CardTitle>
         <CardDescription>
           {info?.short} · {summary.games} games · {formatPct(summary.winRate)} win rate
@@ -37,7 +42,7 @@ export function PlaylistCard({
               {summary.mmr} <span className="text-xs font-normal text-muted-foreground">MMR</span>
             </span>
           )}
-          <ChevronRightIcon className="size-4 text-muted-foreground" />
+          {href && <ChevronRightIcon className="size-4 text-muted-foreground" />}
         </CardAction>
       </CardHeader>
       <CardContent className="grid gap-4">

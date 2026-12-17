@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { LinkDiscordButton, UnlinkButton } from "@/components/connected-accounts";
 import { DiscordIcon, SteamIcon } from "@/components/login-form";
-import { RemovePlayerAccountButton, RevokeDeviceButton, SessionGapForm } from "@/components/settings-forms";
+import { DeleteAccountForm, RemovePlayerAccountButton, RevokeDeviceButton, SessionGapForm } from "@/components/settings-forms";
 import { discordEnabled } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { relativeTime } from "@/lib/format";
@@ -205,6 +205,20 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
         </CardHeader>
         <CardContent>
           <SessionGapForm minutes={settings.sessionGapMinutes} />
+        </CardContent>
+      </Card>
+
+      <Card id="delete" className="scroll-mt-20 border-destructive/40">
+        <CardHeader>
+          <CardTitle>Delete account</CardTitle>
+          <CardDescription>
+            Removes your account and everything stored with it: your matches and stats, MMR, linked PCs and in-game
+            accounts, settings and friends. Your desktop client stops uploading. This happens right away and can&apos;t
+            be undone.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid">
+          <DeleteAccountForm />
         </CardContent>
       </Card>
     </>

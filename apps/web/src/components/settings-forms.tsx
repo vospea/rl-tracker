@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { removePlayerAccount, revokeDevice, setSessionGap } from "@/app/actions";
+import { deleteAccount, removePlayerAccount, revokeDevice, setSessionGap } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -76,5 +77,69 @@ export function RemovePlayerAccountButton({ id, name }: { id: string; name: stri
     >
       Remove
     </Button>
+  );
+}
+
+/** Deletes your account after you type DELETE; then back to the home page. */
+export function DeleteAccountForm() {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [pending, start] = useTransition();
+
+  if (!open) {
+    return (
+      <Button variant="destructive" className="justify-self-start" onClick={() => setOpen(true)}>
+        Delete account…
+      </Button>
+    );
+  }
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          try {
+            await deleteAccount(value);
+            toast.success("Your account and all its data were deleted.");
+            router.replace("/");
+            router.refresh();
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Something went wrong");
+          }
+        });
+      }}
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor="delete-confirm">
+          Type <span className="font-mono font-semibold">DELETE</span> to confirm. This can&apos;t be undone.
+        </Label>
+        <Input
+          id="delete-confirm"
+          autoComplete="off"
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="max-w-60"
+        />
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" variant="destructive" disabled={pending || value.trim().toUpperCase() !== "DELETE"}>
+          {pending ? "Deleting…" : "Delete my account"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => {
+            setOpen(false);
+            setValue("");
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

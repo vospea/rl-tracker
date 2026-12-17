@@ -144,3 +144,91 @@
   --color-win: var(--win);
   --color-loss: var(--loss);
 }
+
+/* ---- Brand and public-site styling ---- */
+:root {
+  --brand: #39c5bb; /* teal accent for the site */
+  --brand-light: #8ef0e6;
+  --brand-hover: #5fd8cf;
+  --brand-deep: #1f9a92;
+  --team-blue: #338ced;
+}
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-light: var(--brand-light);
+  --color-brand-hover: var(--brand-hover);
+  --color-team-blue: var(--team-blue);
+  --font-display: var(--font-barlow);
+}
+
+/* Faint line grid, faded out from the top centre. */
+.bg-grid {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, black 20%, transparent 75%);
+}
+
+/* Outlined display text. */
+.text-outline {
+  color: transparent;
+  -webkit-text-stroke: 1.5px rgb(255 255 255 / 0.55);
+}
+
+/* Cut corners, like an in-game HUD panel. */
+.hud-cut {
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Hero: plays on load, no JavaScript needed. */
+  .rise {
+    animation: rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+  /* Everything else: hidden until <RevealOnScroll> marks it shown. */
+  .reveal-armed [data-reveal] {
+    opacity: 0;
+    transform: translateY(28px);
+    transition:
+      opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1),
+      transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+    transition-delay: var(--d, 0ms);
+  }
+  .reveal-armed [data-reveal][data-shown] {
+    opacity: 1;
+    transform: none;
+  }
+  .scan {
+    animation: scan 2.8s ease-in-out infinite;
+  }
+  .pulse-dot {
+    animation: pulse-dot 2s ease-out infinite;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+@keyframes scan {
+  0%,
+  100% {
+    top: 8%;
+  }
+  50% {
+    top: 84%;
+  }
+}
+@keyframes pulse-dot {
+  0% {
+    box-shadow: 0 0 0 0 rgb(10 172 35 / 0.6);
+  }
+  100% {
+    box-shadow: 0 0 0 8px rgb(10 172 35 / 0);
+  }
+}

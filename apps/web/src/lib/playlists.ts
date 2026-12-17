@@ -34,6 +34,24 @@ export function playlistLabel(key: string) {
   return isPlaylistKey(key) ? PLAYLISTS[key].label : key;
 }
 
+/** One or two characters for a playlist's small icon tile. */
+const CODES: Record<string, string> = {
+  DUEL: "1",
+  DOUBLES: "2",
+  STANDARD: "3",
+  CHAOS: "4",
+  HOOPS: "H",
+  DROPSHOT: "D",
+  RUMBLE: "R",
+  SNOWDAY: "S",
+  HEATSEEKER: "HS",
+  OTHER: "?",
+};
+
+export function playlistCode(key: string) {
+  return CODES[key] ?? "?";
+}
+
 export function playlistFromSlug(slug: string): PlaylistKey | null {
   const hit = PLAYLIST_KEYS.find((k) => PLAYLISTS[k].slug === slug);
   return hit ?? null;
