@@ -6,10 +6,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DOWNLOAD_URL } from "@/lib/downloads";
-import { LinkDiscordButton, UnlinkButton } from "@/components/connected-accounts";
-import { DiscordIcon, SteamIcon } from "@/components/login-form";
+import { LinkDiscordButton, LinkEpicButton, UnlinkButton } from "@/components/connected-accounts";
+import { DiscordIcon, EpicIcon, SteamIcon } from "@/components/login-form";
 import { DeleteAccountForm, RemovePlayerAccountButton, RevokeDeviceButton, SessionGapForm } from "@/components/settings-forms";
-import { discordEnabled } from "@/lib/auth";
+import { discordEnabled, epicEnabled } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { relativeTime } from "@/lib/format";
 import { getDevices, getPlayerAccounts } from "@/lib/queries";
@@ -46,10 +46,11 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
     getSettings(user.id),
     getDevices(user.id),
     getPlayerAccounts(user.id),
-    db.account.findMany({ where: { userId: user.id }, select: { providerId: true, accountId: true } }),
+    db.account.findMany({ where: { userId: user.id }, select: { id: true, providerId: true, accountId: true } }),
   ]);
   const steam = logins.find((a) => a.providerId === "steam");
   const discord = logins.find((a) => a.providerId === "discord");
+  const epic = logins.find((a) => a.providerId === "epic");
 
   return (
     <>
@@ -63,7 +64,8 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
         <CardHeader>
           <CardTitle>Connected accounts</CardTitle>
           <CardDescription>
-            Signing in with Steam proves which in-game player is you. Discord is optional, for finding friends later.
+            Signing in with Steam or Epic Games proves which in-game player is you. Link both if you play on both.
+            Discord is optional.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm">
@@ -86,6 +88,22 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
             </span>
           </div>
           <div className="flex items-center gap-3 rounded-lg border p-3">
+            <EpicIcon />
+            <span className="font-medium">Epic Games</span>
+            {epic ? (
+              <span className="truncate font-mono text-xs text-muted-foreground">{epic.accountId}</span>
+            ) : (
+              <span className="text-muted-foreground">{epicEnabled ? "Not linked" : "Not configured on this server"}</span>
+            )}
+            <span className="ml-auto">
+              {epic ? (
+                logins.length > 1 && <UnlinkButton accountId={epic.id} label="Epic Games" />
+              ) : (
+                epicEnabled && <LinkEpicButton />
+              )}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 rounded-lg border p-3">
             <DiscordIcon />
             <span className="font-medium">Discord</span>
             <span className="text-muted-foreground">
@@ -93,7 +111,7 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
             </span>
             <span className="ml-auto">
               {discord ? (
-                logins.length > 1 && <UnlinkButton accountId={discord.accountId} label="Discord" />
+                logins.length > 1 && <UnlinkButton accountId={discord.id} label="Discord" />
               ) : (
                 discordEnabled && <LinkDiscordButton />
               )}
@@ -176,7 +194,7 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
         <CardHeader>
           <CardTitle>In-game accounts</CardTitle>
           <CardDescription>
-            Your Rocket League IDs. Steam IDs are verified by signing in with Steam; others are claimed by the desktop
+            Your Rocket League IDs. Steam and Epic IDs are verified by signing in with (or linking) that account; others are claimed by the desktop
             client from the player it identifies as you, and a verified sign-in takes them over. One ID belongs to one
             RL Tracker account.
           </CardDescription>
