@@ -86,3 +86,37 @@ export function DiscordIcon() {
     </svg>
   );
 }
+
+/** Starts Epic sign-in (better-auth sends the browser to Epic and back). */
+export function EpicSignInButton({ next }: { next: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <Button
+      size="lg"
+      className="h-10 w-full bg-[#2a2a2a] text-white hover:bg-[#3a3a3a]"
+      disabled={pending}
+      onClick={() =>
+        start(async () => {
+          const { error } = await authClient.signIn.social({
+            provider: "epic",
+            callbackURL: next,
+            errorCallbackURL: "/login",
+          });
+          if (error) toast.error(error.message ?? "Couldn't start Epic sign-in");
+        })
+      }
+    >
+      <EpicIcon />
+      Continue with Epic Games
+    </Button>
+  );
+}
+
+/** Simple "E" mark for the Epic button (not Epic's logo). */
+export function EpicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="currentColor">
+      <path d="M7 4h10v3h-6.5v3.5H16v3h-5.5V17H17v3H7z" />
+    </svg>
+  );
+}

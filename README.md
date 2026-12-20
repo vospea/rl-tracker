@@ -31,7 +31,9 @@ npm run dev            # http://localhost:3000
 Copy `apps/web/.env.example` to `apps/web/.env` first and set
 `BETTER_AUTH_SECRET`. You sign in with Steam, which needs no setup; it also
 verifies which in-game player is yours. Discord can be linked as an extra once
-`DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are set.
+`DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` are set. Signing in with Epic
+Games appears once `EPIC_CLIENT_ID` and `EPIC_CLIENT_SECRET` are set (redirect
+URL on the Epic client: `<BETTER_AUTH_URL>/api/auth/callback/epic`).
 
 ## Root scripts
 

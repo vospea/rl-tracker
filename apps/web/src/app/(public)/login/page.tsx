@@ -4,9 +4,9 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DevPasswordForm, SteamIcon } from "@/components/login-form";
+import { DevPasswordForm, EpicSignInButton, SteamIcon } from "@/components/login-form";
 import { Logo } from "@/components/logo";
-import { passwordLoginEnabled } from "@/lib/auth";
+import { epicEnabled, passwordLoginEnabled } from "@/lib/auth";
 import { getCurrentUser } from "@/lib/session";
 
 export default function LoginPage(props: PageProps<"/login">) {
@@ -31,6 +31,7 @@ const ERRORS: Record<string, string> = {
   steam_cancelled: "Steam sign-in was cancelled.",
   steam_state: "Your sign-in attempt expired. Please try again.",
   steam_invalid: "Steam couldn't confirm the sign-in. Please try again.",
+  access_denied: "Epic sign-in was cancelled.",
 };
 
 /** Only allow same-site relative redirects. */
@@ -70,10 +71,14 @@ async function Login({ searchParams }: PageProps<"/login">) {
               Continue with Steam
             </a>
           </Button>
-          <Button size="lg" variant="outline" className="h-10 w-full" disabled>
-            Epic Games
-            <span className="text-xs font-normal text-muted-foreground">coming soon</span>
-          </Button>
+          {epicEnabled ? (
+            <EpicSignInButton next={next} />
+          ) : (
+            <Button size="lg" variant="outline" className="h-10 w-full" disabled>
+              Epic Games
+              <span className="text-xs font-normal text-muted-foreground">coming soon</span>
+            </Button>
+          )}
         </div>
         {passwordLoginEnabled && <DevPasswordForm next={next} />}
         <p className="text-center text-xs text-balance text-muted-foreground">
