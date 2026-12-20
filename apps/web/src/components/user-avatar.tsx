@@ -25,7 +25,7 @@ export function UserAvatar({
   return (
     <span className={cn("relative inline-flex size-8 shrink-0", className)}>
       {image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- small avatar from Steam/Discord
+        // eslint-disable-next-line @next/next/no-img-element -- small avatar from Steam
         <img src={image} alt="" className="size-full rounded-full object-cover" />
       ) : (
         <span className="flex size-full items-center justify-center rounded-full bg-muted text-[0.6em] font-semibold">

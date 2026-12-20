@@ -7,7 +7,7 @@ export default function PrivacyPage() {
     <article className="mx-auto grid w-full max-w-2xl gap-6 px-4 py-12 text-sm leading-relaxed [&_h2]:mt-2 [&_h2]:text-base [&_h2]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:text-muted-foreground [&_li]:text-muted-foreground">
       <header className="grid gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Privacy policy</h1>
-        <p>Last updated December 17, 2026</p>
+        <p>Last updated December 20, 2026</p>
       </header>
 
       <p>
@@ -19,7 +19,7 @@ export default function PrivacyPage() {
       <ul className="grid gap-1.5">
         <li>
           <strong className="text-foreground">Your sign-in account</strong>: when you sign in with Steam or Epic Games, your
-          account ID, display name and profile picture. If you link Discord, its account ID and name. We never see your
+          account ID, display name and profile picture. We never see your
           passwords.
         </li>
         <li>

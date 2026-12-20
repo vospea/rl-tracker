@@ -6,10 +6,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DOWNLOAD_URL } from "@/lib/downloads";
-import { LinkDiscordButton, LinkEpicButton, UnlinkButton } from "@/components/connected-accounts";
-import { DiscordIcon, EpicIcon, SteamIcon } from "@/components/login-form";
+import { LinkEpicButton, UnlinkButton } from "@/components/connected-accounts";
+import { EpicIcon, SteamIcon } from "@/components/login-form";
 import { DeleteAccountForm, RemovePlayerAccountButton, RevokeDeviceButton, SessionGapForm } from "@/components/settings-forms";
-import { discordEnabled, epicEnabled } from "@/lib/auth";
+import { epicEnabled } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { relativeTime } from "@/lib/format";
 import { getDevices, getPlayerAccounts } from "@/lib/queries";
@@ -49,7 +49,6 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
     db.account.findMany({ where: { userId: user.id }, select: { id: true, providerId: true, accountId: true } }),
   ]);
   const steam = logins.find((a) => a.providerId === "steam");
-  const discord = logins.find((a) => a.providerId === "discord");
   const epic = logins.find((a) => a.providerId === "epic");
 
   return (
@@ -65,7 +64,6 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
           <CardTitle>Connected accounts</CardTitle>
           <CardDescription>
             Signing in with Steam or Epic Games proves which in-game player is you. Link both if you play on both.
-            Discord is optional.
           </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-2 text-sm">
@@ -100,20 +98,6 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
                 logins.length > 1 && <UnlinkButton accountId={epic.id} label="Epic Games" />
               ) : (
                 epicEnabled && <LinkEpicButton />
-              )}
-            </span>
-          </div>
-          <div className="flex items-center gap-3 rounded-lg border p-3">
-            <DiscordIcon />
-            <span className="font-medium">Discord</span>
-            <span className="text-muted-foreground">
-              {discord ? "Linked" : discordEnabled ? "Not linked" : "Not configured on this server"}
-            </span>
-            <span className="ml-auto">
-              {discord ? (
-                logins.length > 1 && <UnlinkButton accountId={discord.id} label="Discord" />
-              ) : (
-                discordEnabled && <LinkDiscordButton />
               )}
             </span>
           </div>

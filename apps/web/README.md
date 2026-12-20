@@ -20,15 +20,15 @@ to your account. Optionally set `STEAM_API_KEY` (https://steamcommunity.com/dev/
 to use your Steam name and avatar. Accounts created by Steam sign-in get the
 placeholder email `<SteamID64>@steam.invalid`; use that with `import:sqlite`.
 
-### Discord (optional, linked in Settings)
+### Epic Games (optional)
 
-1. Create an application at https://discord.com/developers/applications.
-2. Under OAuth2, add the redirect `http://localhost:3000/api/auth/callback/discord`
-   (and your production URL later).
-3. Put the client ID and secret in `.env` as `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`.
+1. In the Epic Developer Portal, create a client with the redirect URL
+   `http://localhost:3000/api/auth/callback/epic` (and your production URL), and
+   link it to your Epic Account Services application with the Basic Profile permission.
+2. Put the client ID and secret in `.env` as `EPIC_CLIENT_ID` / `EPIC_CLIENT_SECRET`.
 
-Without them the login page offers an email + password form, only in
-development (`DEV_PASSWORD_LOGIN=true`, never in production builds).
+For local testing without Steam or Epic, the login page can offer an email +
+password form, only in development (`DEV_PASSWORD_LOGIN=true`, never in production builds).
 
 ## How data gets in
 
