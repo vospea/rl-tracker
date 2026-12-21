@@ -4,8 +4,10 @@ import {
   ArrowRightIcon,
   CheckIcon,
   DownloadIcon,
+  FeatherIcon,
   FlameIcon,
   HardDriveIcon,
+  LayoutDashboardIcon,
   MonitorIcon,
   ShieldCheckIcon,
   UploadIcon,
@@ -37,7 +39,7 @@ import {
   WINS,
 } from "@/components/landing/mock";
 import { RevealOnScroll } from "@/components/landing/reveal-on-scroll";
-import { DOWNLOAD_URL } from "@/lib/downloads";
+import { FULL_DOWNLOAD_URL, SMALL_DOWNLOAD_URL } from "@/lib/downloads";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -72,20 +74,80 @@ export default function HomePage() {
   );
 }
 
-function Ctas({ className }: { className?: string }) {
+/** `download` adds a button that scrolls to the download choice (left out inside it). */
+function Ctas({ className, download = true }: { className?: string; download?: boolean }) {
   return (
     <div className={cn("flex flex-wrap gap-3", className)}>
       <Link href="/login" className={primaryCta}>
         Start tracking
         <ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-1" aria-hidden />
       </Link>
-      <a href={DOWNLOAD_URL} className={secondaryCta}>
-        <DownloadIcon
-          className="size-4 text-muted-foreground transition-colors group-hover:text-foreground"
-          aria-hidden
-        />
-        Download for Windows
-      </a>
+      {download && (
+        <a href="#download" className={secondaryCta}>
+          <DownloadIcon
+            className="size-4 text-muted-foreground transition-colors group-hover:text-foreground"
+            aria-hidden
+          />
+          Download for Windows
+        </a>
+      )}
+    </div>
+  );
+}
+
+const CLIENTS = [
+  {
+    href: FULL_DOWNLOAD_URL,
+    file: "rl-tracker-full.exe",
+    icon: LayoutDashboardIcon,
+    name: "Full client",
+    text: "Uploads your matches and has the whole site in its window: dashboard, matches, friends and settings.",
+    recommended: true,
+  },
+  {
+    href: SMALL_DOWNLOAD_URL,
+    file: "rl-tracker-app.exe",
+    icon: FeatherIcon,
+    name: "Small client",
+    text: "Only uploads your matches, from a tiny tray window. Your stats are on this website.",
+    recommended: false,
+  },
+];
+
+/** The two desktop clients, side by side. */
+function DownloadChoice() {
+  return (
+    <div className="grid w-full max-w-3xl gap-4 text-left sm:grid-cols-2">
+      {CLIENTS.map((c) => (
+        <a
+          key={c.file}
+          href={c.href}
+          className={cn(
+            "group grid gap-3 rounded-lg border bg-[#0f1012]/80 p-6 transition hover:-translate-y-0.5",
+            c.recommended ? "border-brand/40 hover:border-brand/70" : "border-white/[0.07] hover:border-white/20",
+          )}
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-md bg-white/[0.05] ring-1 ring-white/10">
+              <c.icon className={cn("size-5", c.recommended ? "text-brand" : "text-muted-foreground")} aria-hidden />
+            </span>
+            <span className="text-lg font-semibold">{c.name}</span>
+            {c.recommended && (
+              <span className="ml-auto rounded-full bg-brand/15 px-2.5 py-0.5 text-xs font-medium text-brand">
+                Recommended
+              </span>
+            )}
+          </div>
+          <p className="text-sm leading-relaxed text-muted-foreground">{c.text}</p>
+          <span className="mt-1 inline-flex items-center gap-2 text-sm font-medium">
+            <DownloadIcon className="size-4 text-muted-foreground transition-colors group-hover:text-foreground" aria-hidden />
+            Download <span className="font-mono text-xs text-muted-foreground">{c.file}</span>
+          </span>
+        </a>
+      ))}
+      <p className="text-center text-xs text-muted-foreground sm:col-span-2">
+        Windows only. Run one of the two: they share the same link, so you can switch at any time.
+      </p>
     </div>
   );
 }
@@ -573,7 +635,8 @@ function Closing() {
             <br />
             <span className="text-brand">on the board.</span>
           </h2>
-          <Ctas className="justify-center" />
+          <Ctas className="justify-center" download={false} />
+          <DownloadChoice />
         </div>
 
         <div

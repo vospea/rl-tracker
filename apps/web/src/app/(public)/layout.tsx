@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Barlow_Condensed } from "next/font/google";
 import { Logo } from "@/components/logo";
 import { SiteHeader } from "@/components/landing/site-header";
-import { DOWNLOAD_URL, RELEASES_URL } from "@/lib/downloads";
+import { RELEASES_URL } from "@/lib/downloads";
 
 /** Condensed, sporty display face for headings on the public pages. */
 const barlow = Barlow_Condensed({
@@ -48,7 +48,7 @@ function SiteFooter() {
         </div>
         <FooterColumn title="Product">
           <Link href="/login">Sign in</Link>
-          <a href={DOWNLOAD_URL}>Download for Windows</a>
+          <Link href="/#download">Download for Windows</Link>
           <a href={RELEASES_URL}>Release notes</a>
           <Link href="/#how-it-works">How it works</Link>
         </FooterColumn>

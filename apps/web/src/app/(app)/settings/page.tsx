@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { DOWNLOAD_URL } from "@/lib/downloads";
+import { FULL_DOWNLOAD_URL, SMALL_DOWNLOAD_URL } from "@/lib/downloads";
 import { LinkEpicButton, UnlinkButton } from "@/components/connected-accounts";
 import { EpicIcon, SteamIcon } from "@/components/login-form";
 import { DeleteAccountForm, RemovePlayerAccountButton, RevokeDeviceButton, SessionGapForm } from "@/components/settings-forms";
@@ -145,7 +145,11 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
           )}
 
           <ol className="grid list-decimal gap-3 pl-5">
-            <li>Download RL Tracker for Windows and run it. It keeps running in the tray.</li>
+            <li>
+              Download RL Tracker for Windows and run it. It keeps running in the tray. The{" "}
+              <strong className="font-medium">full client</strong> also has your dashboard, matches and friends in its
+              window; the <strong className="font-medium">small client</strong> only uploads. Run one of the two.
+            </li>
             <li>
               Click <strong className="font-medium">Link account</strong> in the app and approve the code that opens in
               your browser. Didn&apos;t open? Enter the code on the{" "}
@@ -165,7 +169,10 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
           </p>
           <div className="flex flex-wrap gap-2">
             <Button asChild>
-              <a href={DOWNLOAD_URL}>Download for Windows</a>
+              <a href={FULL_DOWNLOAD_URL}>Download full client</a>
+            </Button>
+            <Button asChild variant="outline">
+              <a href={SMALL_DOWNLOAD_URL}>Download small client</a>
             </Button>
             <Button asChild variant="outline">
               <Link href="/link">Enter a code</Link>
