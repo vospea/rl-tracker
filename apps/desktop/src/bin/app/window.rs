@@ -1,6 +1,9 @@
 //! The window (egui) and the tray icon. Left-click the tray icon to show the
 //! window; closing it only hides it. The tray menu has Open and Quit; the
 //! window's menu (top right) has the dashboard, settings and updates.
+//!
+//! In the full client (`rl-tracker-full`) the window is the dashboard instead
+//! (see [`Full`]); this app's own controls are one of its pages.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -40,16 +43,28 @@ const WIDTH: f32 = 380.0;
 const SCREENSHOT_KEYS: [&str; 8] = ["off", "F5", "F6", "F7", "F8", "F9", "F10", "F11"];
 const HOLD_CHOICES: [u64; 7] = [0, 15, 30, 45, 60, 90, 120];
 
-pub fn run(dir: PathBuf, visible: bool, saved: Option<Placement>) -> eframe::Result {
+/// The full client's window: the website's pages, with this app's own
+/// controls (linking, game status, settings) on one of them.
+pub trait Full {
+    /// Draws the whole window. `status` is the tracking status (colour and
+    /// words); `client` draws this app's controls where the page wants them.
+    fn ui(&mut self, ui: &mut egui::Ui, status: (Color32, &str), client: &mut dyn FnMut(&mut egui::Ui));
+    /// This PC was linked or unlinked, or the server changed.
+    fn relink(&mut self, server: &str, token: Option<String>);
+}
+
+/// Makes the full client's window: (context, server, token).
+pub type MakeFull = fn(&eframe::CreationContext<'_>, &str, Option<String>) -> Box<dyn Full>;
+
+pub fn run(dir: PathBuf, visible: bool, saved: Option<Placement>, full: Option<MakeFull>) -> eframe::Result {
     let size = 64;
     let icon = IconData { rgba: icon::rgba(size, Badge::None), width: size, height: size };
-    let mut viewport = ViewportBuilder::default()
-        .with_title(WINDOW_TITLE)
-        .with_inner_size([WIDTH, 460.0])
-        .with_resizable(false)
-        .with_maximize_button(false)
-        .with_visible(visible)
-        .with_icon(Arc::new(icon));
+    let viewport = ViewportBuilder::default().with_title(WINDOW_TITLE).with_visible(visible).with_icon(Arc::new(icon));
+    let mut viewport = if full.is_some() {
+        viewport.with_inner_size([1240.0, 820.0]).with_min_inner_size([860.0, 560.0])
+    } else {
+        viewport.with_inner_size([WIDTH, 460.0]).with_resizable(false).with_maximize_button(false)
+    };
     if let Some(p) = saved {
         viewport = viewport.with_position([p.x, p.y]);
     }
@@ -57,7 +72,7 @@ pub fn run(dir: PathBuf, visible: bool, saved: Option<Placement>) -> eframe::Res
     eframe::run_native(
         WINDOW_TITLE,
         options,
-        Box::new(move |cc| Ok(Box::new(App::new(cc, dir)?) as Box<dyn eframe::App>)),
+        Box::new(move |cc| Ok(Box::new(App::new(cc, dir, full)?) as Box<dyn eframe::App>)),
     )
 }
 
@@ -90,18 +105,26 @@ struct App {
     dir: PathBuf,
     /// The window frame's last known top-left corner.
     last_pos: Option<egui::Pos2>,
+    /// The full client's window (None in the small app, and while it draws).
+    full: Option<Box<dyn Full>>,
+    is_full: bool,
+    /// The server and whether linked, as last given to `full`.
+    link_seen: (String, bool),
 }
 
 impl App {
-    fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf) -> Result<Self> {
+    fn new(cc: &eframe::CreationContext<'_>, dir: PathBuf, make_full: Option<MakeFull>) -> Result<Self> {
         let ctx = cc.egui_ctx.clone();
         style(&ctx);
+        let cfg = Config::load(&dir).unwrap_or_default();
+        let link_seen = (cfg.server().to_string(), cfg.token.is_some());
+        let full = make_full.map(|make| make(cc, cfg.server(), cfg.token.clone()));
 
         let data_dir = dir.clone();
         // Background work on its own thread; it repaints the window when something changes.
         let state: Shared = Arc::new(Mutex::new(State::default()));
         let (cmds, cmd_rx) = mpsc::unbounded_channel();
-        let screenshot_key = Config::load(&dir).map(|c| c.screenshot_key().to_string()).unwrap_or_default();
+        let screenshot_key = cfg.screenshot_key().to_string();
         {
             let state = state.clone();
             let repaint = ctx.clone();
@@ -182,6 +205,9 @@ impl App {
             just_updated: std::env::args().any(|a| a == update::UPDATED_FLAG),
             dir: data_dir,
             last_pos: None,
+            is_full: full.is_some(),
+            full,
+            link_seen,
         };
         app.register_hotkey(&screenshot_key);
         // The error is shown in the settings.
@@ -280,6 +306,10 @@ impl eframe::App for App {
             self.server_input = s.server.clone();
         }
 
+        if self.is_full {
+            self.full_ui(ui, &s);
+            return;
+        }
         ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
         let content = egui::Frame::central_panel(ui.style()).inner_margin(Margin::same(14)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
@@ -307,14 +337,52 @@ impl eframe::App for App {
 // ---------------------------------------------------------------- sections
 
 impl App {
+    /// The full client: the dashboard draws the window, with this app's
+    /// controls on its "This PC" page.
+    fn full_ui(&mut self, ui: &mut egui::Ui, s: &State) {
+        let Some(mut full) = self.full.take() else { return };
+        let link = (s.server.clone(), s.linked);
+        if !link.0.is_empty() && link != self.link_seen {
+            self.link_seen = link;
+            let token = Config::load(&self.dir).ok().and_then(|c| c.token);
+            full.relink(&s.server, if s.linked { token } else { None });
+        }
+        full.ui(ui, status(s), &mut |ui| self.client_panel(ui, s));
+        self.full = Some(full);
+    }
+
+    /// This app's controls, for the full client's "This PC" page.
+    fn client_panel(&mut self, ui: &mut egui::Ui, s: &State) {
+        ui.set_max_width(ui.available_width().min(460.0));
+        ui.spacing_mut().item_spacing.y = 8.0;
+        self.update_banner(ui, s);
+        self.account_card(ui, s);
+        self.game_card(ui, s);
+        self.settings_card(ui, s);
+        card(ui, "APP", |ui| {
+            let busy = matches!(s.update, UpdateStatus::Checking | UpdateStatus::Installing(_));
+            ui.horizontal(|ui| {
+                if ui.button("Open data folder").clicked() {
+                    let _ = open::that_detached(config::data_dir());
+                }
+                if s.update != UpdateStatus::Off
+                    && ui.add_enabled(!busy, egui::Button::new("Check for updates")).clicked()
+                {
+                    self.send(Cmd::CheckForUpdates);
+                }
+            });
+            ui.label(RichText::new(version_note(&s.update)).weak().small());
+            if ui.button("Quit RL Tracker").on_hover_text("Stop tracking and remove the tray icon").clicked() {
+                self.signals.quit.store(true, Ordering::SeqCst);
+                ui.ctx().request_repaint();
+            }
+        });
+    }
+
     /// Status on the left, the menu on the right.
     fn top_bar(&mut self, ui: &mut egui::Ui, s: &State) {
         ui.horizontal(|ui| {
-            let (color, text) = match badge(s) {
-                Badge::Good => (GREEN, "Tracking"),
-                Badge::Warn => (AMBER, "Needs attention"),
-                Badge::None => (Color32::GRAY, "Waiting for game"),
-            };
+            let (color, text) = status(s);
             dot(ui, color);
             ui.label(RichText::new(text).color(color).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -345,13 +413,7 @@ impl App {
         {
             self.send(Cmd::CheckForUpdates);
         }
-        let note = match &s.update {
-            UpdateStatus::Off => format!("Version {} · development build", update::VERSION),
-            UpdateStatus::Checking => "Checking…".into(),
-            UpdateStatus::UpToDate => format!("Version {} · up to date", update::VERSION),
-            _ => format!("Version {}", update::VERSION),
-        };
-        ui.label(RichText::new(note).weak().small());
+        ui.label(RichText::new(version_note(&s.update)).weak().small());
         ui.separator();
         if ui.button("Quit RL Tracker").on_hover_text("Stop tracking and remove the tray icon").clicked() {
             self.signals.quit.store(true, Ordering::SeqCst);
@@ -596,16 +658,37 @@ impl App {
             ui.separator();
             self.server_section(ui, s);
             ui.separator();
+            let quit_where = if self.is_full { "below" } else { "in the menu (top right)" };
             ui.label(
-                RichText::new("Closing this window keeps RL Tracker running in the tray. To stop it, use Quit in the menu (top right) or the tray icon.")
-                    .weak()
-                    .small(),
+                RichText::new(format!(
+                    "Closing this window keeps RL Tracker running in the tray. To stop it, use Quit {quit_where} or the tray icon."
+                ))
+                .weak()
+                .small(),
             );
         });
     }
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// The tracking status, for the top bar (or the full client's sidebar).
+fn status(s: &State) -> (Color32, &'static str) {
+    match badge(s) {
+        Badge::Good => (GREEN, "Tracking"),
+        Badge::Warn => (AMBER, "Needs attention"),
+        Badge::None => (Color32::GRAY, "Waiting for game"),
+    }
+}
+
+fn version_note(u: &UpdateStatus) -> String {
+    match u {
+        UpdateStatus::Off => format!("Version {} · development build", update::VERSION),
+        UpdateStatus::Checking => "Checking…".into(),
+        UpdateStatus::UpToDate => format!("Version {} · up to date", update::VERSION),
+        _ => format!("Version {}", update::VERSION),
+    }
+}
 
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     card_with_note(ui, title, None, add);

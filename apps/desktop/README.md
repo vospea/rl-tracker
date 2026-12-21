@@ -1,20 +1,28 @@
 # RL Tracker – native client
 
 Reads Rocket League's Stats API (TCP, port 49123), follows each online match and
-uploads the result to the RL Tracker website. Two programs share one core:
+uploads the result to the RL Tracker website. Three programs share one core;
+friends pick the small app or the full client:
 
 - `rl-tracker-app`: the app. It lives in the system tray: left-click the icon
   for a small window (account and linking, server, game status, upload queue;
-  the menu at the top right has the dashboard, data folder, settings, updates
-  and Quit); right-click the icon for Open / Quit. Closing
+  the menu at the top right has the dashboard on the website, data folder,
+  settings, updates and Quit); right-click the icon for Open / Quit. Closing
   the window keeps it running in the tray; launching it again shows the
   window. The icon gets a green dot while connected to the game and an amber
   one when it needs attention. With *Start with Windows* it starts hidden
   (`--background`). Logs go to `client.log` in the data folder.
-- `rl-tracker`: the same from a terminal, plus `link` / `unlink` / `status`.
+- `rl-tracker-full`: the full client. The same tray app (it shares the code
+  in `src/bin/app`), but its window is the website's pages: dashboard,
+  matches, playlists, friends and profiles, and settings, with the tray app's
+  own controls (linking, game status, its settings) under *This PC*. The pages
+  read everything from the website's `/api/client/*` routes, so the website
+  has to be on a version that has them. Pick this or `rl-tracker-app`: they
+  share the data folder and link, and only one of them runs at a time.
+- `rl-tracker`: the same as the app from a terminal, plus `link` / `unlink` / `status`.
 
-Both use the same data folder, so linking in one links the other. Run one of
-them, not both (both would upload the same matches; the server ignores the
+All three use the same data folder, so linking in one links the others. Run
+one of them, not two (both would upload the same matches; the server ignores the
 duplicates).
 
 ## Build
@@ -24,7 +32,7 @@ Requires Rust (GNU toolchain) and MinGW-w64 on `PATH` (installed with
 
 ```sh
 cargo test
-cargo build --release      # target/release/rl-tracker.exe and rl-tracker-app.exe
+cargo build --release      # target/release/rl-tracker.exe, rl-tracker-app.exe and rl-tracker-full.exe
 cargo install --path .     # put both on PATH (%USERPROFILE%\.cargo\bin)
 ```
 
@@ -64,12 +72,12 @@ Example for version 0.5.0; use the next version number each time.
 6. **Watch the build.** On GitHub, the *Actions* tab shows a run named
    "Release 0.5.0". It takes about 5 minutes.
 7. **Check the release.** When the run is green, *Releases* has
-   "RL Tracker 0.5.0", with `rl-tracker-app.exe`, `rl-tracker.exe` and
-   `SHA256SUMS.txt`.
+   "RL Tracker 0.5.0", with `rl-tracker-app.exe`, `rl-tracker-full.exe`,
+   `rl-tracker.exe` and `SHA256SUMS.txt`.
 
 Running apps then find the update on their own: at startup, every 6 hours, or
 right away with *Check for updates* in the menu. New friends download
-`rl-tracker-app.exe` from the latest release.
+`rl-tracker-full.exe` or `rl-tracker-app.exe` from the latest release.
 
 **If the run fails:**
 
@@ -90,8 +98,8 @@ is made.
 
 ### What a release contains
 
-The release has `rl-tracker-app.exe` (what friends download),
-`rl-tracker.exe` and `SHA256SUMS.txt`. Releases are built with the live
+The release has `rl-tracker-app.exe` and `rl-tracker-full.exe` (friends
+download one of them), `rl-tracker.exe` and `SHA256SUMS.txt`. Releases are built with the live
 server as the default (repository variable `RL_TRACKER_DEFAULT_SERVER`
 overrides it).
 
@@ -100,7 +108,8 @@ releases (the repository has to be public). They check at startup and every
 6 hours, and from *Check for updates* in the menu. A new version is only
 announced: *Update and restart* in the window installs it (it's disabled while
 a match waits to upload). The download is checked against `SHA256SUMS.txt`,
-swapped in for the running exe, and the new version is started. Local builds
+swapped in for the running exe, and the new version is started. Each program
+updates to its own exe, so the small app stays small. Local builds
 don't update (the menu says "development build"); to point one at a
 repository, build with `RL_TRACKER_UPDATE_REPO=owner/name`.
 

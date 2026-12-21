@@ -6,8 +6,9 @@
 #
 # Full steps: "How to release" in apps/desktop/README.md.
 #
-# The release gets rl-tracker-app.exe (the tray app, what friends download),
-# rl-tracker.exe (the CLI) and SHA256SUMS.txt.
+# The release gets rl-tracker-app.exe (the small tray app that only uploads),
+# rl-tracker-full.exe (the same plus the website's pages in its window; pick
+# one of the two), rl-tracker.exe (the CLI) and SHA256SUMS.txt.
 # Running it by hand (Actions tab -> Run workflow) only builds: the .exe files
 # are attached to the run as an artifact, nothing is published.
 name: Release desktop client
@@ -68,7 +69,7 @@ jobs:
       - name: Collect files
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/rl-tracker-app.exe, target/release/rl-tracker.exe dist/
+          Copy-Item target/release/rl-tracker-app.exe, target/release/rl-tracker-full.exe, target/release/rl-tracker.exe dist/
           Get-ChildItem dist/*.exe | ForEach-Object {
             "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content -Encoding ascii dist/SHA256SUMS.txt
@@ -89,9 +90,15 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             apps/desktop/dist/rl-tracker-app.exe
+            apps/desktop/dist/rl-tracker-full.exe
             apps/desktop/dist/rl-tracker.exe
             apps/desktop/dist/SHA256SUMS.txt
           body: |
-            **Download `rl-tracker-app.exe`** and run it. It lives in the tray; click the icon to open it and link your account.
+            **Download one of the two** and run it. Both live in the tray and upload your matches; click the icon to open the window and link your account.
+
+            - **`rl-tracker-full.exe`**: the full client, with your dashboard, matches, friends and settings in its window.
+            - **`rl-tracker-app.exe`**: the small client, which only uploads (your stats are on the website).
+
+            Run only one of them; they share the same link, so you can switch at any time.
 
             Windows may say "Windows protected your PC" the first time: click **More info → Run anyway** (the app isn't code-signed).

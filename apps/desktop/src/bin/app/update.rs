@@ -1,8 +1,9 @@
 //! Updates from GitHub releases (see .github/workflows/release-desktop.yml).
 //!
-//! A release has `rl-tracker-app.exe` and `SHA256SUMS.txt`. Installing
-//! downloads the exe, checks it against the checksum, swaps it in for the
-//! running exe (Windows allows renaming a running exe: the old one becomes
+//! A release has `rl-tracker-app.exe`, `rl-tracker-full.exe` and
+//! `SHA256SUMS.txt`; each program updates to its own exe (`crate::ASSET`).
+//! Installing downloads the exe, checks it against the checksum, swaps it in
+//! for the running exe (Windows allows renaming a running exe: the old one becomes
 //! `<name>.old.exe`, removed on the next start) and starts the new one.
 //!
 //! Which repository: `RL_TRACKER_UPDATE_REPO` ("owner/name") at build time,
@@ -19,8 +20,9 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tracing::info;
 
+use crate::ASSET;
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const ASSET: &str = "rl-tracker-app.exe";
 const SUMS: &str = "SHA256SUMS.txt";
 /// Given to the new exe so it waits for this one to quit.
 pub const UPDATED_FLAG: &str = "--updated";

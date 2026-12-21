@@ -20,6 +20,12 @@ path = "src/main.rs"
 name = "rl-tracker-app"
 path = "src/bin/app/main.rs"
 
+# Full client: the tray app plus the website's pages (dashboard, friends, ...)
+# in its window. Pick this or rl-tracker-app, not both.
+[[bin]]
+name = "rl-tracker-full"
+path = "src/bin/full/main.rs"
+
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
